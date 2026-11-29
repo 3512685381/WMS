@@ -991,7 +991,8 @@ CROSS JOIN (
 WHERE @wms_load_demo
     AND (
         (menu.id IN (21, 22) AND action.action_id BETWEEN 1 AND 6)
-        OR (menu.id IN (23, 24, 26) AND action.action_id IN (1, 5))
+        OR (menu.id IN (23, 26) AND action.action_id IN (1, 5))
+        OR (menu.id = 24 AND action.action_id BETWEEN 1 AND 6)
         OR (menu.id = 25 AND action.action_id IN (1, 7, 8))
     );
 
@@ -1014,10 +1015,29 @@ UNION ALL
 SELECT 2, id, 1 FROM sys_menu
 WHERE @wms_load_demo AND (
     id IN (1, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 24, 25, 26, 30, 31, 50)
-    OR id IN (1211, 1212, 1213, 1214, 1221, 1222, 1223, 1224, 1231, 1241, 1251, 1257, 1261, 1301, 1302)
+    OR id IN (1211, 1212, 1213, 1214, 1221, 1222, 1223, 1224, 1231,
+              1241, 1242, 1243, 1244, 1251, 1257, 1261, 1301, 1302)
 )
 UNION ALL
 SELECT 3, id, 1 FROM sys_menu WHERE @wms_load_demo AND id IN (60, 61, 62);
+
+-- 旧库升级：补齐手工调整单的草稿修改、删除、提交和驳回权限。
+INSERT IGNORE INTO sys_menu (id, parent_id, menu_name, menu_type, perms, sort_order, created_by)
+SELECT demo.id, 24, demo.label, 'F', demo.perms, demo.action_id, 1
+FROM (VALUES
+    ROW(1242, '修改草稿', 'wms:adjust:edit', 2),
+    ROW(1243, '删除草稿', 'wms:adjust:remove', 3),
+    ROW(1244, '提交审核', 'wms:adjust:submit', 4),
+    ROW(1246, '驳回单据', 'wms:adjust:reject', 6)
+) AS demo (id, label, perms, action_id)
+WHERE EXISTS (SELECT 1 FROM sys_menu WHERE id = 24 AND is_deleted = 0);
+
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id, created_by)
+SELECT role.id, menu.id, 1
+FROM sys_role AS role
+JOIN sys_menu AS menu
+  ON menu.id IN (1242, 1243, 1244, 1246)
+WHERE role.is_deleted = 0 AND (role.id = 1 OR (role.id = 2 AND menu.id <> 1246));
 
 INSERT INTO sys_token_blacklist (
     jti, expire_at, created_at

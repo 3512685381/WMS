@@ -4,6 +4,8 @@ import com.yinhui.springboot.system.entity.SysUserRole;
 import java.util.List;
 import org.apache.ibatis.annotations.Arg;
 import org.apache.ibatis.annotations.ConstructorArgs;
+import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -15,6 +17,28 @@ public interface SysUserRoleMapper {
             WHERE user_id = #{userId} AND role_id = #{roleId} AND is_deleted = 0
             """)
     SysUserRole selectByKey(@Param("userId") long userId, @Param("roleId") long roleId);
+
+    @Select("""
+            SELECT role_id
+            FROM sys_user_role
+            WHERE user_id = #{userId} AND is_deleted = 0
+            ORDER BY role_id
+            """)
+    List<Long> selectRoleIds(@Param("userId") long userId);
+
+    @Select("""
+            SELECT r.id, r.role_code, r.role_name
+            FROM sys_user_role ur
+            JOIN sys_role r ON r.id = ur.role_id AND r.is_deleted = 0
+            WHERE ur.user_id = #{userId} AND ur.is_deleted = 0
+            ORDER BY r.role_code
+            """)
+    @ConstructorArgs({
+            @Arg(column = "id", javaType = Long.class),
+            @Arg(column = "role_code", javaType = String.class),
+            @Arg(column = "role_name", javaType = String.class)
+    })
+    List<RoleOptionRow> selectRoleOptions(@Param("userId") long userId);
 
     @Select("""
             SELECT DISTINCT r.role_code, m.perms AS permission_code
@@ -32,6 +56,19 @@ public interface SysUserRoleMapper {
     })
     List<RoleGrant> selectActiveGrants(@Param("userId") long userId);
 
+    @Delete("DELETE FROM sys_user_role WHERE user_id = #{userId}")
+    int deleteByUser(@Param("userId") long userId);
+
+    @Insert("""
+            INSERT INTO sys_user_role (user_id, role_id, created_by)
+            VALUES (#{userId}, #{roleId}, #{createdBy})
+            """)
+    int insertGrant(@Param("userId") long userId, @Param("roleId") long roleId,
+            @Param("createdBy") Long createdBy);
+
     record RoleGrant(String roleCode, String permission) {
+    }
+
+    record RoleOptionRow(Long id, String roleCode, String roleName) {
     }
 }

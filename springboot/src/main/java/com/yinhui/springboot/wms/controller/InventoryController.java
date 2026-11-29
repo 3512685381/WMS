@@ -4,8 +4,12 @@ import com.yinhui.springboot.common.result.Result;
 import com.yinhui.springboot.wms.dto.MasterViews;
 import com.yinhui.springboot.wms.dto.PageResult;
 import com.yinhui.springboot.wms.service.InventoryQueryService;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -56,5 +60,20 @@ public class InventoryController {
     @PreAuthorize("hasAuthority('wms:inventory:list')")
     public Result<MasterViews.InventoryRow> detail(@PathVariable long id) {
         return Result.success(inventoryQueryService.inventoryItem(id));
+    }
+
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('wms:inventory:export')")
+    public ResponseEntity<byte[]> export(@RequestParam(required = false) Long warehouseId,
+            @RequestParam(required = false) Long locationId, @RequestParam(required = false) Long productId,
+            @RequestParam(required = false) String batchNo, @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "false") boolean onlyAvailable) {
+        InventoryQueryService.InventoryExport export = inventoryQueryService.exportInventory(
+                warehouseId, locationId, productId, batchNo, keyword, onlyAvailable);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + export.filename() + "\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(export.content());
     }
 }

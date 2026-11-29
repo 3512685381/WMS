@@ -1,6 +1,7 @@
 package com.yinhui.springboot.wms.mapper;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.yinhui.springboot.wms.dto.DashboardViews;
 import com.yinhui.springboot.wms.dto.MasterViews;
 import com.yinhui.springboot.wms.dto.OrderViews;
 import java.time.LocalDate;
@@ -659,4 +660,79 @@ public interface WmsQueryMapper {
             </script>
             """)
     MasterViews.DashboardSummary selectDashboardSummary();
+
+    @Select("""
+            SELECT MIN(DATE(created_at))
+            FROM wms_inventory_log
+            WHERE is_deleted = 0
+            """)
+    LocalDate selectInventoryHistoryStart();
+
+    @Select("""
+            SELECT DATE(lg.created_at) AS change_date,
+                   COALESCE(SUM(lg.change_qty), 0) AS net_change
+            FROM wms_inventory_log lg
+            WHERE lg.is_deleted = 0 AND lg.created_at >= #{dateFrom} AND lg.created_at < #{dateTo}
+            GROUP BY DATE(lg.created_at)
+            ORDER BY change_date
+            """)
+    @org.apache.ibatis.annotations.ConstructorArgs({
+            @org.apache.ibatis.annotations.Arg(column = "change_date", javaType = LocalDate.class),
+            @org.apache.ibatis.annotations.Arg(column = "net_change", javaType = java.math.BigDecimal.class)
+    })
+    List<DashboardViews.DailyChange> selectInventoryDailyChanges(@Param("dateFrom") LocalDateTime dateFrom,
+            @Param("dateTo") LocalDateTime dateTo);
+
+    @Select("""
+            SELECT w.id AS warehouse_id, w.name AS warehouse_name,
+                   COALESCE(SUM(inv.quantity * p.reference_price), 0) AS inventory_value
+            FROM wms_warehouse w
+            LEFT JOIN wms_inventory inv ON inv.warehouse_id = w.id AND inv.is_deleted = 0
+            LEFT JOIN wms_product p ON p.id = inv.product_id AND p.is_deleted = 0
+            WHERE w.is_deleted = 0 AND w.status = 1
+            GROUP BY w.id, w.name
+            ORDER BY inventory_value DESC, w.id
+            """)
+    @org.apache.ibatis.annotations.ConstructorArgs({
+            @org.apache.ibatis.annotations.Arg(column = "warehouse_id", javaType = Long.class),
+            @org.apache.ibatis.annotations.Arg(column = "warehouse_name", javaType = String.class),
+            @org.apache.ibatis.annotations.Arg(column = "inventory_value", javaType = java.math.BigDecimal.class)
+    })
+    List<DashboardViews.WarehouseShareRow> selectWarehouseInventoryShares();
+
+    @Select("""
+            SELECT
+                (SELECT COUNT(*) FROM (
+                    SELECT w.id AS warehouse_id, p.id AS product_id
+                    FROM wms_warehouse w CROSS JOIN wms_product p
+                    LEFT JOIN wms_inventory inv ON inv.warehouse_id = w.id AND inv.product_id = p.id
+                                             AND inv.is_deleted = 0
+                    WHERE w.is_deleted = 0 AND w.status = 1 AND p.is_deleted = 0 AND p.min_stock > 0
+                    GROUP BY w.id, p.id, p.min_stock
+                    HAVING p.min_stock > COALESCE(SUM(inv.available_quantity), 0)
+                ) low) AS low_stock_count,
+                (SELECT COUNT(*) FROM (
+                    SELECT w.id AS warehouse_id, p.id AS product_id
+                    FROM wms_warehouse w CROSS JOIN wms_product p
+                    LEFT JOIN wms_inventory inv ON inv.warehouse_id = w.id AND inv.product_id = p.id
+                                             AND inv.is_deleted = 0
+                    WHERE w.is_deleted = 0 AND w.status = 1 AND p.is_deleted = 0 AND p.max_stock > 0
+                    GROUP BY w.id, p.id, p.max_stock
+                    HAVING COALESCE(SUM(inv.available_quantity), 0) > p.max_stock
+                ) overstock) AS overstock_count,
+                (SELECT COUNT(*) FROM wms_inventory
+                  WHERE is_deleted = 0 AND available_quantity > 0 AND expire_date IS NOT NULL
+                    AND expire_date >= #{today} AND expire_date <= #{until}) AS expiring_count,
+                (SELECT COUNT(*) FROM wms_inventory
+                  WHERE is_deleted = 0 AND available_quantity > 0 AND expire_date IS NOT NULL
+                    AND expire_date < #{today}) AS expired_count
+            """)
+    @org.apache.ibatis.annotations.ConstructorArgs({
+            @org.apache.ibatis.annotations.Arg(column = "low_stock_count", javaType = long.class),
+            @org.apache.ibatis.annotations.Arg(column = "overstock_count", javaType = long.class),
+            @org.apache.ibatis.annotations.Arg(column = "expiring_count", javaType = long.class),
+            @org.apache.ibatis.annotations.Arg(column = "expired_count", javaType = long.class)
+    })
+    DashboardViews.WarningCounts selectDashboardWarnings(@Param("today") LocalDate today,
+            @Param("until") LocalDate until);
 }

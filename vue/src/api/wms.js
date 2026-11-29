@@ -15,6 +15,7 @@ function clean(params) {
 /* ------------------------------------------------------------------ 看板与预警 */
 
 export const getDashboardSummary = () => http.get(`${base}/dashboard/summary`)
+export const getDashboardDetails = () => http.get(`${base}/dashboard/details`)
 
 export const listLowStock = (params) => http.get(`${base}/alerts/low-stock`, { params: clean(params) })
 export const listOverstock = (params) => http.get(`${base}/alerts/overstock`, { params: clean(params) })
@@ -23,6 +24,11 @@ export const listExpiring = (params) => http.get(`${base}/alerts/expiring`, { pa
 /* ------------------------------------------------------------------ 库存 */
 
 export const listInventory = (params) => http.get(`${base}/inventory`, { params: clean(params) })
+export const exportInventory = (params) => http.get(`${base}/inventory/export`, {
+  params: clean(params),
+  responseType: 'blob',
+  timeout: 60000,
+})
 export const getInventorySummary = (signal) => http.get(`${base}/inventory/summary`, { signal })
 export const getInventory = (id) => http.get(`${base}/inventory/${id}`)
 export const listInventoryLogs = (params) => http.get(`${base}/inventory/logs`, { params: clean(params) })
@@ -99,8 +105,8 @@ export const orderApi = {
   adjust: {
     label: '库存调整单',
     path: 'adjust-orders',
-    editable: false,
-    creatable: false,
+    editable: true,
+    creatable: true,
   },
 }
 

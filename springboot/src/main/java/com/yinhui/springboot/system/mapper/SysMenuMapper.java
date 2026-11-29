@@ -24,4 +24,18 @@ public interface SysMenuMapper extends BaseMapper<SysMenu> {
             ORDER BY m.sort_order, m.id
             """)
     List<SysMenu> selectRoutesForUser(@Param("userId") long userId);
+
+    @Select("""
+            SELECT COUNT(*)
+            FROM sys_menu
+            WHERE parent_id = #{menuId} AND is_deleted = 0
+            """)
+    long countChildren(@Param("menuId") long menuId);
+
+    @Select("""
+            SELECT COUNT(*)
+            FROM sys_role_menu
+            WHERE menu_id = #{menuId} AND is_deleted = 0
+            """)
+    long countRoleLinks(@Param("menuId") long menuId);
 }

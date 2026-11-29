@@ -1,6 +1,7 @@
 package com.yinhui.springboot.wms.controller;
 
 import com.yinhui.springboot.common.result.Result;
+import com.yinhui.springboot.wms.dto.DashboardViews;
 import com.yinhui.springboot.wms.dto.MasterViews;
 import com.yinhui.springboot.wms.service.InventoryQueryService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,5 +23,11 @@ public class DashboardController {
     @PreAuthorize("hasAuthority('wms:dashboard:view')")
     public Result<MasterViews.DashboardSummary> summary() {
         return Result.success(inventoryQueryService.dashboard());
+    }
+
+    @GetMapping("/details")
+    @PreAuthorize("hasAuthority('wms:dashboard:view')")
+    public Result<DashboardViews.Details> details() {
+        return Result.success(inventoryQueryService.dashboardDetails());
     }
 }

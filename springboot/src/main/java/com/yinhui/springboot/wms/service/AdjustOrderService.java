@@ -130,6 +130,9 @@ public class AdjustOrderService {
     public void submit(long id, long userId) {
         WmsAdjustOrder order = lockOrder(id);
         requireEditable(order, "提交");
+        if (order.getStocktakeOrderId() != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "盘点生成的调整单在盘点完结时已提交，不能手工重新提交");
+        }
         Long itemCount = itemMapper.selectCount(Wrappers.<WmsAdjustItem>lambdaQuery()
                 .eq(WmsAdjustItem::getOrderId, id));
         if (itemCount == null || itemCount == 0) {

@@ -1,23 +1,33 @@
 <script setup>
-import { Refresh } from '@element-plus/icons-vue'
+import { Download, Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { BIZ_TYPES, getInventorySummary, listInventory, listInventoryLogs } from '../../../api/wms'
+import {
+  BIZ_TYPES,
+  exportInventory,
+  getInventorySummary,
+  listInventory,
+  listInventoryLogs,
+} from '../../../api/wms'
 import { loadWarehouseOptions } from '../../../api/options'
 import ProductSelect from '../../../components/ProductSelect.vue'
 import { usePagedList } from '../../../composables/usePagedList'
+import { useCan } from '../../../utils/auth'
 import { formatDateTime } from '../../../utils/format'
 
+const can = useCan()
 const warehouses = ref([])
 const summary = ref(null)
 const summaryLoading = ref(false)
 const summaryError = ref('')
 const summaryRequest = new AbortController()
+const exporting = ref(false)
 const { filters, rows, total, page, size, loading, error, load, search, reset, changeSize } = usePagedList(
   (params) => {
     void loadSummary()
     return listInventory(params)
   },
-  { warehouseId: null, productId: null, batchNo: '', keyword: '', onlyAvailable: false },
+  { warehouseId: null, locationId: null, productId: null, batchNo: '', keyword: '', onlyAvailable: false },
 )
 
 const logDrawer = ref(false)
@@ -95,6 +105,26 @@ function openLogs(row) {
 watch(logDrawer, (open) => {
   if (!open) logTarget.value = null
 })
+
+async function exportCsv() {
+  exporting.value = true
+  try {
+    const blob = await exportInventory({ ...filters })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `wms-inventory-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    ElMessage.success('库存 CSV 已导出')
+  } catch (failure) {
+    ElMessage.error(failure.message)
+  } finally {
+    exporting.value = false
+  }
+}
 </script>
 
 <template>
@@ -156,6 +186,13 @@ watch(logDrawer, (open) => {
       <el-checkbox v-model="filters.onlyAvailable" label="只看有可用量" />
       <el-button type="primary" @click="search">查询</el-button>
       <el-button @click="reset">重置</el-button>
+      <span class="wms-toolbar-spacer"></span>
+      <el-button
+        v-if="can('wms:inventory:export')"
+        :icon="Download"
+        :loading="exporting"
+        @click="exportCsv"
+      >导出库存</el-button>
     </div>
 
     <p v-if="error" class="wms-inline-error" role="alert">{{ error }}</p>

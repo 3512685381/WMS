@@ -51,6 +51,7 @@ function rejectResponse(status, payload, config) {
 }
 
 http.interceptors.response.use((response) => {
+  if (response.config.responseType === 'blob') return response.data
   const payload = response.data
   if (payload?.code === 200) return payload.data
   if (typeof payload?.code === 'number') {
