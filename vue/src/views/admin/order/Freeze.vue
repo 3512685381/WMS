@@ -56,7 +56,7 @@ function openCreate() {
 
 function addItem() {
   if (form.items.length >= 50) {
-    ElMessage.warning('单张单据最多 50 条明细')
+    ElMessage.warning('单张单据最多 50 行商品')
     return
   }
   form.items.push(blankItem())
@@ -64,7 +64,7 @@ function addItem() {
 
 function removeItem(index) {
   if (form.items.length === 1) {
-    ElMessage.warning('至少保留一条明细')
+    ElMessage.warning('至少保留一行商品')
     return
   }
   form.items.splice(index, 1)
@@ -80,7 +80,7 @@ function onProductSelect(index, option) {
 function validate() {
   if (!form.warehouseId) return '请选择仓库'
   for (const [index, item] of form.items.entries()) {
-    const row = `第 ${index + 1} 行明细：`
+    const row = `第 ${index + 1} 行商品：`
     if (!item.productId) return row + '请选择商品'
     if (!item.locationId) return row + '请选择库位'
     if (!item.quantity || Number(item.quantity) <= 0) return row + '数量必须大于 0'
@@ -152,8 +152,16 @@ async function save() {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="明细" width="80" align="right">
-          <template #default="{ row }"><span class="wms-num">{{ row.itemCount }}</span></template>
+        <el-table-column label="商品" min-width="200">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.productSummary" :content="row.productSummary" placement="top">
+              <span class="wms-product-summary">
+                {{ row.productSummary }}
+                <el-tag v-if="row.itemCount > 1" size="small" type="info" effect="plain" class="wms-item-count">{{ row.itemCount }} 行</el-tag>
+              </span>
+            </el-tooltip>
+            <span v-else class="wms-muted">—</span>
+          </template>
         </el-table-column>
         <el-table-column label="数量合计" width="110" align="right">
           <template #default="{ row }"><span class="wms-num">{{ row.totalQuantity }}</span></template>
@@ -203,8 +211,8 @@ async function save() {
 
         <div class="wms-section">
           <div class="wms-section-title">
-            <span>冻结明细</span>
-            <el-button size="small" @click="addItem">添加明细</el-button>
+            <span>冻结商品</span>
+            <el-button size="small" @click="addItem">添加商品</el-button>
           </div>
           <div class="wms-item-row wms-item-head" style="grid-template-columns: 1.6fr 1.3fr 1.1fr 0.9fr 0.8fr 1.2fr auto">
             <span>商品</span><span>库位</span><span>批次</span><span>操作</span><span>数量</span><span>原因</span><span></span>

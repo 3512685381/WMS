@@ -152,7 +152,7 @@ public class StocktakeOrderService {
                     .set(WmsStocktakeItem::getActualQty, line.actualQty()));
         }
         if (!missing.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "盘点明细不存在或不属于该单据：" + String.join("、", missing));
+            throw new ApiException(HttpStatus.BAD_REQUEST, "盘点商品记录不存在或不属于该单据：" + String.join("、", missing));
         }
     }
 
@@ -165,13 +165,13 @@ public class StocktakeOrderService {
         List<WmsStocktakeItem> items = itemMapper.selectList(Wrappers.<WmsStocktakeItem>lambdaQuery()
                 .eq(WmsStocktakeItem::getOrderId, id));
         if (items.isEmpty()) {
-            throw new ApiException(HttpStatus.CONFLICT, "盘点单没有明细");
+            throw new ApiException(HttpStatus.CONFLICT, "盘点单没有商品");
         }
         List<String> uncounted = items.stream().filter(item -> item.getActualQty() == null)
                 .map(item -> "库位 " + item.getLocationId() + " / 商品 " + item.getProductId())
                 .toList();
         if (!uncounted.isEmpty()) {
-            throw new ApiException(HttpStatus.CONFLICT, "仍有明细未录入实盘数量：" + String.join("；", uncounted));
+            throw new ApiException(HttpStatus.CONFLICT, "仍有商品未录入实盘数量：" + String.join("；", uncounted));
         }
         verifyVersions(items, false);
 

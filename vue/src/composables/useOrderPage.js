@@ -1,6 +1,8 @@
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ref } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { approveOrder, deleteOrder, getOrder, listOrders, rejectOrder, submitOrder } from '../api/wms'
+import { parseOrderId } from '../utils/orderNavigation'
 import { usePagedList } from './usePagedList'
 
 /**
@@ -8,6 +10,7 @@ import { usePagedList } from './usePagedList'
  * 各页面的差异只在录入表单与详情字段，动作和列表行为保持一致。
  */
 export function useOrderPage(kind, initialFilters = {}) {
+  const route = useRoute()
   const list = usePagedList(
     (params) => listOrders(kind, params),
     { status: null, warehouseId: null, keyword: '', dateFrom: null, dateTo: null, ...initialFilters },
@@ -18,20 +21,29 @@ export function useOrderPage(kind, initialFilters = {}) {
   const detailLoading = ref(false)
   const detailError = ref('')
   const actioning = ref(false)
+  let detailVersion = 0
+  onScopeDispose(() => { detailVersion += 1 })
 
   async function openDetail(row) {
+    const version = ++detailVersion
     detailVisible.value = true
     detailLoading.value = true
     detailError.value = ''
     detail.value = null
     try {
-      detail.value = await getOrder(kind, row.id)
+      const data = await getOrder(kind, row.id)
+      if (version === detailVersion) detail.value = data
     } catch (failure) {
-      detailError.value = failure.message
+      if (version === detailVersion) detailError.value = failure.message
     } finally {
-      detailLoading.value = false
+      if (version === detailVersion) detailLoading.value = false
     }
   }
+
+  watch(() => route.query.orderId, (value) => {
+    const id = parseOrderId(value)
+    if (id) void openDetail({ id })
+  }, { immediate: true })
 
   async function submit(row) {
     const confirmed = await ElMessageBox.confirm(

@@ -58,7 +58,7 @@ function openCreate() {
 
 function addItem() {
   if (form.items.length >= 50) {
-    ElMessage.warning('单张单据最多 50 条明细')
+    ElMessage.warning('单张单据最多 50 行商品')
     return
   }
   form.items.push(blankItem())
@@ -66,7 +66,7 @@ function addItem() {
 
 function removeItem(index) {
   if (form.items.length === 1) {
-    ElMessage.warning('至少保留一条明细')
+    ElMessage.warning('至少保留一行商品')
     return
   }
   form.items.splice(index, 1)
@@ -91,7 +91,7 @@ function onWarehouseChange() {
 function validate() {
   if (!form.fromWarehouseId || !form.toWarehouseId) return '请选择源仓库与目标仓库'
   for (const [index, item] of form.items.entries()) {
-    const row = `第 ${index + 1} 行明细：`
+    const row = `第 ${index + 1} 行商品：`
     if (!item.productId) return row + '请选择商品'
     if (!item.fromLocationId) return row + '请选择源库位'
     if (!item.toLocationId) return row + '请选择目标库位'
@@ -166,8 +166,16 @@ async function save() {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="明细" width="80" align="right">
-          <template #default="{ row }"><span class="wms-num">{{ row.itemCount }}</span></template>
+        <el-table-column label="商品" min-width="200">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.productSummary" :content="row.productSummary" placement="top">
+              <span class="wms-product-summary">
+                {{ row.productSummary }}
+                <el-tag v-if="row.itemCount > 1" size="small" type="info" effect="plain" class="wms-item-count">{{ row.itemCount }} 行</el-tag>
+              </span>
+            </el-tooltip>
+            <span v-else class="wms-muted">—</span>
+          </template>
         </el-table-column>
         <el-table-column label="数量合计" width="110" align="right">
           <template #default="{ row }"><span class="wms-num">{{ row.totalQuantity }}</span></template>
@@ -222,8 +230,8 @@ async function save() {
 
         <div class="wms-section">
           <div class="wms-section-title">
-            <span>移库明细</span>
-            <el-button size="small" @click="addItem">添加明细</el-button>
+            <span>移库商品</span>
+            <el-button size="small" @click="addItem">添加商品</el-button>
           </div>
           <p class="wms-hint">同仓库换库位时两边仓库相同即可，只需保证源库位与目标库位不同。</p>
           <div class="wms-item-row wms-item-head" style="grid-template-columns: 1.5fr 1.2fr 1.2fr 1.1fr 0.8fr auto">

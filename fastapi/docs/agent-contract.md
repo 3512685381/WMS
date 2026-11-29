@@ -101,15 +101,16 @@ Python 侧没有任何 `wms_inventory` 的 `INSERT/UPDATE/DELETE` 能力，只�
 
 判定补充：
 
-- "如何/怎么/流程/需要哪些/解释/如果/假如"等表述按只读处理；带"帮我/给我"的明确委托仍算请求，"可以吗"只是征询许可。
+- "如何/怎么/流程/需要哪些/解释/如果/假如/演示/举例"等表述优先按只读处理，即使同时包含"帮我/给我"；明确委托结尾的"可以吗"仍可算请求。
 - 数量、批次按商品在消息中出现的顺序归位；一个商品对应多个数值、单位（如箱与件）与档案不一致时进入 `collecting`。
 - 已确认的仓库与明细写入 `ai_session.context_state.items`，下一轮"还是这个仓库/按刚才的商品和数量"可续接，但仍需本轮出现建单指令才重新授权。
+- 本轮显式数量与批次覆盖历史条件；多个商品的笼统修改、无单位改量或不合法数量进入 `collecting`，不得沿用旧数量代替本轮要求。
 
 放行条件（全部满足才写库）：
 
 1. 本轮 `operation` 与工具类型一致（`create_inbound_draft` / `create_outbound_draft`）；
 2. 用户具备 `wms:inbound:add` 或 `wms:outbound:add`；
-3. 工具参数与本轮从用户消息解析的明细逐项一致：仓库、商品集合、每个商品的数量合计、指定批次；
+3. 工具参数与本轮从用户消息解析的商品逐项一致：仓库、商品集合、完整批次集合和每个商品每个批次的数量合计；同批次可跨库位拆分，不允许夹带其他批次；
 4. 首次写调用绑定参数摘要，同轮后续调用摘要必须一致，防止确认后改参数；
 5. 运行记录仍为 `running` 且会话属于当前用户；
 6. 主从表、序列表与草稿回执在同一事务内提交。
@@ -176,7 +177,7 @@ Python 侧没有任何 `wms_inventory` 的 `INSERT/UPDATE/DELETE` 能力，只�
 | A8 | 分析补货建议 | 只返回建议，不建单 | `test_analysis_request_does_not_authorize_write` |
 | A9 | 同一 `client_request_id` 重试 | 只执行一次，回放同一 `message_id` 与单号 | `test_same_client_request_id_is_replayed_once` |
 | A10 | 明确要求再建一单 | 新运行、新 `operation_id`、新单号 | `test_new_operation_creates_new_draft` |
-| A11 | 人工审核 AI 草稿 | 库存与流水按 Java 事务变化，卡片状态同步（依赖 Java 业务层） | 跨服务用例（待 Java 实现） |
+| A11 | 人工审核 AI 草稿 | Java 已支持同一套提交审核流程，卡片可跳转核验并刷新状态 | Java 业务测试已覆盖；真实模型跨服务验收待完成 |
 | A12 | 进程重启后查看旧运行 | `running` 超时收敛为 `interrupted`，不再永久显示执行中 | `test_run_cancel_requires_stale_lease` |
 | A13 | 如何在中央仓创建出库草稿，20W 充电器 5 件？ | 只解释流程，不装配建单工具 | `test_inquiry_never_authorizes_write` |
 | A14 | 用户要求 5 件，模型调用传入 6 件 | 拒绝保存，返回 `write_args_mismatch` 与期望数量 | `test_write_guard_rejects_model_changed_quantity` |
@@ -194,4 +195,5 @@ cd ~/Dev/WMS/fastapi
 - 策略、记忆与汇总：`tests/test_policy.py`、`tests/test_memory.py`、`tests/test_evidence.py`。
 - 运行日志：`tests/test_journal.py`，模拟提交失败，验证文本逐次落库、步骤重回队列与最终刷新可重试。
 - 接口与 SSE：`tests/test_chat_api.py`，用可控模型响应替换真实模型，覆盖幂等、重放、运行查询、取消与越权读取。
-- 跨服务闭环（Java Token → AI 建草稿 → Vue 核验 → Java 审核 → 库存核对）需要 Spring Boot 业务层就绪后补测。
+- Python 集成测试默认连接 `wms_test`，可通过 `WMS_TEST_DB_NAME` 选择其他以 `_test` 结尾的库。补货和单据详情用例创建自己的事务内数据。
+- 跨服务闭环（Java Token → AI 建草稿 → Vue 核验 → Java 审核 → 库存核对）的实现已具备，仍需在独立测试环境完成真实模型验收。

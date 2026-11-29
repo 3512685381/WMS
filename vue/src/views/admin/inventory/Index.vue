@@ -1,14 +1,22 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
-import { BIZ_TYPES, listInventory, listInventoryLogs } from '../../../api/wms'
+import { Refresh } from '@element-plus/icons-vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { BIZ_TYPES, getInventorySummary, listInventory, listInventoryLogs } from '../../../api/wms'
 import { loadWarehouseOptions } from '../../../api/options'
 import ProductSelect from '../../../components/ProductSelect.vue'
 import { usePagedList } from '../../../composables/usePagedList'
 import { formatDateTime } from '../../../utils/format'
 
 const warehouses = ref([])
+const summary = ref(null)
+const summaryLoading = ref(false)
+const summaryError = ref('')
+const summaryRequest = new AbortController()
 const { filters, rows, total, page, size, loading, error, load, search, reset, changeSize } = usePagedList(
-  listInventory,
+  (params) => {
+    void loadSummary()
+    return listInventory(params)
+  },
   { warehouseId: null, productId: null, batchNo: '', keyword: '', onlyAvailable: false },
 )
 
@@ -20,6 +28,29 @@ const logPage = ref(1)
 const logLoading = ref(false)
 const logError = ref('')
 const logTarget = ref(null)
+
+const number = (value, decimals = 3) => value === null || value === undefined ? '—' : Number(value).toLocaleString('zh-CN', {
+  maximumFractionDigits: decimals,
+})
+
+async function loadSummary() {
+  if (summaryLoading.value || summaryRequest.signal.aborted) return
+  summaryLoading.value = true
+  summaryError.value = ''
+  try {
+    const data = await getInventorySummary(summaryRequest.signal)
+    if (!summaryRequest.signal.aborted) summary.value = data
+  } catch (failure) {
+    if (!summaryRequest.signal.aborted) {
+      summary.value = null
+      summaryError.value = failure.message
+    }
+  } finally {
+    if (!summaryRequest.signal.aborted) summaryLoading.value = false
+  }
+}
+
+onBeforeUnmount(() => summaryRequest.abort())
 
 onMounted(async () => {
   try {
@@ -72,6 +103,48 @@ watch(logDrawer, (open) => {
       <h1>实时库存</h1>
       <p>库存按「仓库 + 库位 + 商品 + 批次」记录；可用数量由数据库按「数量 − 冻结数量」自动计算。</p>
     </div>
+
+    <section class="inventory-overview" aria-labelledby="inventory-overview-title" :aria-busy="summaryLoading">
+      <div class="inventory-overview-heading">
+        <div>
+          <h2 id="inventory-overview-title">全部商品库存统计</h2>
+          <p>覆盖全部仓库，不受下方筛选和分页影响；不同计量单位分别汇总。</p>
+        </div>
+        <el-button :icon="Refresh" :loading="summaryLoading" @click="loadSummary">刷新统计</el-button>
+      </div>
+      <p v-if="summaryError" class="wms-inline-error" role="alert">统计加载失败：{{ summaryError }}</p>
+      <div v-loading="summaryLoading" class="wms-metrics inventory-metrics">
+        <div class="surface wms-metric">
+          <span>商品总数</span>
+          <strong class="wms-num">{{ number(summary?.productCount, 0) }}<small>种</small></strong>
+          <p>包含尚无库存的商品</p>
+        </div>
+        <div class="surface wms-metric">
+          <span>有库存商品</span>
+          <strong class="wms-num">{{ number(summary?.stockedProductCount, 0) }}<small>种</small></strong>
+          <p>同一商品跨仓库只计一次</p>
+        </div>
+        <div v-for="metric in [
+          { key: 'quantity', label: '在库数量', hint: '全部商品的账面库存' },
+          { key: 'frozenQuantity', label: '冻结数量', hint: '已冻结、暂不可出库' },
+          { key: 'availableQuantity', label: '可用数量', hint: '在库数量减去冻结数量' },
+        ]" :key="metric.key" class="surface wms-metric">
+          <span>{{ metric.label }}</span>
+          <div v-if="summary?.quantities?.length" class="inventory-unit-totals">
+            <strong v-for="item in summary.quantities" :key="item.unit" class="wms-num">
+              {{ number(item[metric.key]) }}<small>{{ item.unit }}</small>
+            </strong>
+          </div>
+          <strong v-else class="wms-num">{{ summary ? '0' : '—' }}</strong>
+          <p>{{ metric.hint }}</p>
+        </div>
+        <div class="surface wms-metric">
+          <span>库存参考金额</span>
+          <strong class="wms-num">{{ number(summary?.inventoryValue, 2) }}<small>元</small></strong>
+          <p>按商品参考价估算</p>
+        </div>
+      </div>
+    </section>
 
     <div class="surface wms-toolbar">
       <el-select v-model="filters.warehouseId" placeholder="仓库" clearable>
@@ -198,3 +271,65 @@ watch(logDrawer, (open) => {
     </el-drawer>
   </section>
 </template>
+
+<style scoped>
+.inventory-overview-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.inventory-overview-heading h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 680;
+}
+
+.inventory-overview-heading p,
+.inventory-metrics .wms-metric p {
+  margin: 5px 0 0;
+  color: var(--hint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.inventory-metrics .wms-metric {
+  align-content: start;
+  min-width: 0;
+}
+
+.inventory-metrics {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.inventory-metrics .wms-metric > strong {
+  overflow-wrap: anywhere;
+}
+
+.inventory-unit-totals {
+  display: grid;
+  gap: 5px;
+}
+
+.inventory-unit-totals strong {
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+@media (max-width: 1280px) {
+  .inventory-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .inventory-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

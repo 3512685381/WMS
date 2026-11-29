@@ -40,6 +40,7 @@ public final class OrderViews {
         private Integer itemCount;
         private BigDecimal totalQuantity;
         private BigDecimal totalAmount;
+        private String productSummary;
     }
 
     @Getter
@@ -85,6 +86,7 @@ public final class OrderViews {
         private Integer itemCount;
         private BigDecimal totalQuantity;
         private BigDecimal totalAmount;
+        private String productSummary;
     }
 
     @Getter
@@ -124,6 +126,7 @@ public final class OrderViews {
         private String creatorName;
         private Integer itemCount;
         private BigDecimal totalQuantity;
+        private String productSummary;
     }
 
     @Getter
@@ -165,6 +168,7 @@ public final class OrderViews {
         private String creatorName;
         private Integer itemCount;
         private BigDecimal totalQuantity;
+        private String productSummary;
     }
 
     @Getter
@@ -206,6 +210,7 @@ public final class OrderViews {
         private Integer countedCount;
         private Integer diffCount;
         private BigDecimal totalDiff;
+        private String productSummary;
     }
 
     @Getter
@@ -248,6 +253,7 @@ public final class OrderViews {
         private String creatorName;
         private Integer itemCount;
         private BigDecimal totalQuantity;
+        private String productSummary;
     }
 
     @Getter

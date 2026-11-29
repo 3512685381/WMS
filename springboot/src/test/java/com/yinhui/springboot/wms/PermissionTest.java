@@ -16,11 +16,13 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +49,38 @@ class PermissionTest {
     private AuthService authService;
     @Autowired
     private InboundOrderService inboundService;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private SqlSessionTemplate sqlSession;
+
+    @Test
+    void inventorySummaryRequiresLogin() throws Exception {
+        mockMvc.perform(get("/api/wms/inventory/summary"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void inventoryPermissionIsEnoughToReadSummary() throws Exception {
+        mockMvc.perform(get("/api/wms/inventory/summary")
+                        .header(HttpHeaders.AUTHORIZATION, bearer("user")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.productCount").isNumber())
+                .andExpect(jsonPath("$.data.quantities").isArray());
+    }
+
+    @Test
+    void inventorySummaryIsForbiddenAfterPermissionIsRemoved() throws Exception {
+        String token = bearer("user");
+        jdbc.update("""
+                UPDATE sys_role_menu rm JOIN sys_menu m ON m.id = rm.menu_id
+                SET rm.is_deleted = 1 WHERE rm.role_id = 3 AND m.perms = 'wms:inventory:list'
+                """);
+        sqlSession.clearCache();
+        mockMvc.perform(get("/api/wms/inventory/summary").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isForbidden());
+    }
 
     @Test
     void requestWithoutTokenIsRejected() throws Exception {

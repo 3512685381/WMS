@@ -124,7 +124,7 @@ public class TransferOrderService {
         Long itemCount = itemMapper.selectCount(Wrappers.<WmsTransferItem>lambdaQuery()
                 .eq(WmsTransferItem::getOrderId, id));
         if (itemCount == null || itemCount == 0) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能提交审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能提交审核");
         }
         orderMapper.update(null, Wrappers.<WmsTransferOrder>lambdaUpdate()
                 .eq(WmsTransferOrder::getId, id)
@@ -147,7 +147,7 @@ public class TransferOrderService {
         List<WmsTransferItem> items = itemMapper.selectList(Wrappers.<WmsTransferItem>lambdaQuery()
                 .eq(WmsTransferItem::getOrderId, id));
         if (items.isEmpty()) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能审核");
         }
         List<InventoryPostingService.TransferLine> lines = items.stream()
                 .map(item -> new InventoryPostingService.TransferLine(item.getFromLocationId(),

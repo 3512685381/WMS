@@ -131,7 +131,7 @@ public class OutboundOrderService {
         Long itemCount = itemMapper.selectCount(Wrappers.<WmsOutboundItem>lambdaQuery()
                 .eq(WmsOutboundItem::getOrderId, id));
         if (itemCount == null || itemCount == 0) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能提交审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能提交审核");
         }
         orderMapper.update(null, Wrappers.<WmsOutboundOrder>lambdaUpdate()
                 .eq(WmsOutboundOrder::getId, id)
@@ -153,7 +153,7 @@ public class OutboundOrderService {
         List<WmsOutboundItem> items = itemMapper.selectList(Wrappers.<WmsOutboundItem>lambdaQuery()
                 .eq(WmsOutboundItem::getOrderId, id));
         if (items.isEmpty()) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能审核");
         }
         List<InventoryPostingService.PostingLine> lines = items.stream()
                 .map(item -> new InventoryPostingService.PostingLine(item.getLocationId(), item.getProductId(),

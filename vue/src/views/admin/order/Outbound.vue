@@ -88,7 +88,7 @@ async function openEdit(row) {
 
 function addItem() {
   if (form.items.length >= 50) {
-    ElMessage.warning('单张单据最多 50 条明细')
+    ElMessage.warning('单张单据最多 50 行商品')
     return
   }
   form.items.push(blankItem())
@@ -96,7 +96,7 @@ function addItem() {
 
 function removeItem(index) {
   if (form.items.length === 1) {
-    ElMessage.warning('至少保留一条明细')
+    ElMessage.warning('至少保留一行商品')
     return
   }
   form.items.splice(index, 1)
@@ -115,9 +115,9 @@ function onLocationSelect(index, option) {
 
 function validate() {
   if (!form.warehouseId) return '请选择仓库'
-  if (!form.items.length) return '请至少录入一条明细'
+  if (!form.items.length) return '请至少录入一行商品'
   for (const [index, item] of form.items.entries()) {
-    const row = `第 ${index + 1} 行明细：`
+    const row = `第 ${index + 1} 行商品：`
     if (!item.productId) return row + '请选择商品'
     if (!item.locationId) return row + '请选择库位'
     if (!item.quantity || Number(item.quantity) <= 0) return row + '数量必须大于 0'
@@ -159,7 +159,7 @@ async function save() {
   <section class="page">
     <div class="page-heading">
       <h1>出库单</h1>
-      <p>审核时会重新检查当时的可用库存（数量 − 冻结数量），不足或任一明细失败都会整单回滚。</p>
+      <p>审核时会重新检查当时的可用库存（数量 − 冻结数量），不足或任一商品校验失败都会整单回滚。</p>
     </div>
 
     <div class="surface wms-toolbar">
@@ -204,8 +204,16 @@ async function save() {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="明细" width="80" align="right">
-          <template #default="{ row }"><span class="wms-num">{{ row.itemCount }}</span></template>
+        <el-table-column label="商品" min-width="200">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.productSummary" :content="row.productSummary" placement="top">
+              <span class="wms-product-summary">
+                {{ row.productSummary }}
+                <el-tag v-if="row.itemCount > 1" size="small" type="info" effect="plain" class="wms-item-count">{{ row.itemCount }} 行</el-tag>
+              </span>
+            </el-tooltip>
+            <span v-else class="wms-muted">—</span>
+          </template>
         </el-table-column>
         <el-table-column label="数量合计" width="110" align="right">
           <template #default="{ row }"><span class="wms-num">{{ row.totalQuantity }}</span></template>
@@ -262,8 +270,8 @@ async function save() {
 
         <div class="wms-section">
           <div class="wms-section-title">
-            <span>出库明细</span>
-            <el-button size="small" @click="addItem">添加明细</el-button>
+            <span>出库商品</span>
+            <el-button size="small" @click="addItem">添加商品</el-button>
           </div>
           <p class="wms-hint">批次管理商品必须填写批次号；审核时按「仓库 + 库位 + 商品 + 批次」检查可用库存。</p>
           <div class="wms-item-row wms-item-head" style="grid-template-columns: 1.8fr 1.4fr 1.2fr 1fr 1fr auto">
@@ -296,7 +304,7 @@ async function save() {
         </div>
 
         <div class="wms-summary">
-          <span>明细条数 <strong>{{ form.items.length }}</strong></span>
+          <span>商品行数 <strong>{{ form.items.length }}</strong></span>
           <span>数量合计 <strong>{{ form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0) }}</strong></span>
           <span>金额合计 <strong>{{ totalAmount.toFixed(2) }}</strong></span>
         </div>

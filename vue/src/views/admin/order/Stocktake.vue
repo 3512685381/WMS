@@ -171,8 +171,16 @@ async function complete() {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="明细" width="80" align="right">
-          <template #default="{ row }"><span class="wms-num">{{ row.itemCount }}</span></template>
+        <el-table-column label="商品" min-width="200">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.productSummary" :content="row.productSummary" placement="top">
+              <span class="wms-product-summary">
+                {{ row.productSummary }}
+                <el-tag v-if="row.itemCount > 1" size="small" type="info" effect="plain" class="wms-item-count">{{ row.itemCount }} 行</el-tag>
+              </span>
+            </el-tooltip>
+            <span v-else class="wms-muted">—</span>
+          </template>
         </el-table-column>
         <el-table-column label="已录入" width="90" align="right">
           <template #default="{ row }"><span class="wms-num">{{ row.countedCount }}</span></template>
@@ -265,10 +273,10 @@ async function complete() {
             </span>
           </template>
         </el-table-column>
-        <template #empty><div class="wms-empty">该盘点单没有明细。</div></template>
+        <template #empty><div class="wms-empty">该盘点单没有商品。</div></template>
       </el-table>
       <div class="wms-summary">
-        <span>明细 <strong>{{ countRows.length }}</strong></span>
+        <span>商品 <strong>{{ countRows.length }}</strong></span>
         <span>差异行 <strong>{{ diffCount }}</strong></span>
       </div>
       <template #footer>
@@ -287,7 +295,7 @@ async function complete() {
           <div><span>创建人</span><strong>{{ detail.order.creatorName }}</strong></div>
           <div><span>创建时间</span><strong>{{ formatDateTime(detail.order.createdAt) }}</strong></div>
           <div><span>完结时间</span><strong>{{ formatDateTime(detail.order.postedAt) }}</strong></div>
-          <div><span>明细 / 已录入 / 差异</span><strong>{{ detail.order.itemCount }} / {{ detail.order.countedCount }} / {{ detail.order.diffCount }}</strong></div>
+          <div><span>商品 / 已录入 / 差异</span><strong>{{ detail.order.itemCount }} / {{ detail.order.countedCount }} / {{ detail.order.diffCount }}</strong></div>
           <div v-if="detail.order.remark" class="wms-detail-wide">
             <span>备注</span><strong>{{ detail.order.remark }}</strong>
           </div>

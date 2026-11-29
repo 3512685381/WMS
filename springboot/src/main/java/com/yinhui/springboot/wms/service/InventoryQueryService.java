@@ -11,6 +11,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 /**
@@ -30,6 +31,13 @@ public class InventoryQueryService {
             String batchNo, String keyword, boolean onlyAvailable, long page, long size) {
         return PageResult.of(queryMapper.selectInventory(new Page<>(page, size, true), warehouseId, locationId,
                 productId, trim(batchNo), trim(keyword), onlyAvailable));
+    }
+
+    @Transactional(readOnly = true)
+    public MasterViews.InventorySummary inventorySummary() {
+        MasterViews.InventorySummary summary = queryMapper.selectInventorySummary();
+        summary.setQuantities(queryMapper.selectInventoryUnitTotals());
+        return summary;
     }
 
     public MasterViews.InventoryRow inventoryItem(long id) {

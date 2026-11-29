@@ -25,7 +25,7 @@ const inventory = computed(() => permission.pages.find((page) => page.component 
       </RouterLink>
       <RouterLink v-if="inventory" :to="inventory.path" class="surface portal-entry">
         <span class="metric-icon metric-blue"><Goods class="icon" aria-hidden="true" /></span>
-        <span><strong>{{ inventory.menuName }}</strong><span>库存业务接口待接入</span></span>
+        <span><strong>{{ inventory.menuName }}</strong><span>查询实时库存、批次与可用数量</span></span>
         <ArrowRight class="icon" aria-hidden="true" />
       </RouterLink>
     </div>

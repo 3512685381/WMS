@@ -133,7 +133,7 @@ public class AdjustOrderService {
         Long itemCount = itemMapper.selectCount(Wrappers.<WmsAdjustItem>lambdaQuery()
                 .eq(WmsAdjustItem::getOrderId, id));
         if (itemCount == null || itemCount == 0) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能提交审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能提交审核");
         }
         orderMapper.update(null, Wrappers.<WmsAdjustOrder>lambdaUpdate()
                 .eq(WmsAdjustOrder::getId, id)
@@ -157,7 +157,7 @@ public class AdjustOrderService {
         List<WmsAdjustItem> items = itemMapper.selectList(Wrappers.<WmsAdjustItem>lambdaQuery()
                 .eq(WmsAdjustItem::getOrderId, id));
         if (items.isEmpty()) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能审核");
         }
         List<InventoryPostingService.AdjustLine> lines = items.stream()
                 .map(item -> new InventoryPostingService.AdjustLine(item.getLocationId(), item.getProductId(),

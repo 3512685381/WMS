@@ -40,14 +40,15 @@ OUTBOUND_CUES = ("出库", "发货", "领料", "拣货")
 ANALYSIS_CUES = ("建议", "分析", "趋势", "统计", "预警", "对比", "占比", "多少", "哪些", "排行")
 CONTEXT_REFERENCE = re.compile(r"(还是|同一|刚才|刚刚|之前|上次|这个仓库|那个仓库|该仓库|上面|按刚才|照刚才)")
 QUANTITY_TOKEN = re.compile(
-    r"(?P<value>\d+(?:\.\d+)?)\s*"
+    r"(?<![A-Za-z0-9_.+-])(?P<value>[+-]?\d+(?:\.\d+)?)\s*"
     r"(?P<unit>千克|公斤|吨|件|个|箱|包|条|台|套|瓶|支|只|卷|米|pcs|kg)",
     re.IGNORECASE,
 )
-WEIGHT_UNITS = {"千克", "公斤", "吨", "米", "kg"}
 BATCH_VALUE = re.compile(
-    r"(?:批次|批号)\s*(?:为|是|:|：)?\s*([A-Za-z0-9][A-Za-z0-9_-]{1,31})"
+    r"(?:批次|批号)\s*(?:改为|改成|换成|为|是|:|：)?\s*"
+    r"([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![A-Za-z0-9_-])"
 )
+QUANTITY_UPDATE = re.compile(r"(?:数量|改成|改为|调整为|换成)\s*[:：]?\s*[+-]?\d")
 QUERY_CUES = re.compile(r"(查询|查一下|查下|看看|统计|分析|趋势|预警|多少|哪些|列出|有哪些|怎么样|对比)")
 # 询问、假设和流程解释都属于只读场景：即使出现"建单"字样也不授权写操作。
 # 带"帮我/给我"等明确委托语气的句子仍按请求处理，"能不能/可以吗"只是征询许可。
@@ -89,11 +90,11 @@ class Intent:
 
 def _is_inquiry(text_value: str) -> bool:
     """识别询问、假设和流程解释；这些表述不能被当成执行指令。"""
-    if HOWTO_PATTERN.search(text_value):
+    if HOWTO_PATTERN.search(text_value) or HYPOTHETICAL_PATTERN.search(text_value):
         return True
     if REQUEST_LEAD.search(text_value):
         return False
-    if CAPABILITY_PATTERN.search(text_value) or HYPOTHETICAL_PATTERN.search(text_value):
+    if CAPABILITY_PATTERN.search(text_value):
         return True
     return text_value.endswith(("？", "?"))
 
@@ -174,7 +175,7 @@ class TurnPolicy:
         """逐项核对工具参数与本轮从用户消息确认的明细，返回不一致项。"""
         expected = self.confirmed.get("items") or []
         if not expected or any(item.get("quantity") in (None, "") for item in expected):
-            return []
+            return [{"field": "items", "reason": "缺少用户已确认的商品与数量"}]
 
         problems: list[dict] = []
         warehouse = self.confirmed.get("warehouse")
@@ -185,19 +186,25 @@ class TurnPolicy:
                 "expected": warehouse["id"], "actual": getattr(args, "warehouse_id", None),
             })
 
-        expected_quantity = {int(item["product_id"]): Decimal(str(item["quantity"])) for item in expected}
-        expected_batch = {
-            int(item["product_id"]): str(item["batch_no"]).upper()
-            for item in expected if item.get("batch_no")
-        }
+        expected_quantity: dict[int, Decimal] = defaultdict(Decimal)
+        expected_batch: dict[int, set[str]] = defaultdict(set)
+        expected_dimensions: dict[tuple[int, str], Decimal] = defaultdict(Decimal)
+        for item in expected:
+            product_id = int(item["product_id"])
+            batch_no = str(item.get("batch_no") or "NO_BATCH").upper()
+            quantity = Decimal(str(item["quantity"]))
+            expected_quantity[product_id] += quantity
+            expected_batch[product_id].add(batch_no)
+            expected_dimensions[(product_id, batch_no)] += quantity
         actual_quantity: dict[int, Decimal] = defaultdict(Decimal)
         actual_batch: dict[int, set[str]] = defaultdict(set)
+        actual_dimensions: dict[tuple[int, str], Decimal] = defaultdict(Decimal)
         for item in getattr(args, "items", ()):
             product_id = int(item.product_id)
             actual_quantity[product_id] += Decimal(str(item.quantity))
-            batch_no = getattr(item, "batch_no", None)
-            if batch_no:
-                actual_batch[product_id].add(str(batch_no).upper())
+            batch_no = str(getattr(item, "batch_no", None) or "NO_BATCH").upper()
+            actual_batch[product_id].add(batch_no)
+            actual_dimensions[(product_id, batch_no)] += Decimal(str(item.quantity))
 
         if set(actual_quantity) != set(expected_quantity):
             problems.append({
@@ -212,13 +219,22 @@ class TurnPolicy:
                     "reason": f"数量应合计为 {_quantity_text(quantity)}，传入 {_quantity_text(actual)}",
                     "expected": str(quantity), "actual": str(actual),
                 })
-        for product_id, batch_no in expected_batch.items():
-            if batch_no not in actual_batch.get(product_id, set()):
+        for product_id, batches in expected_batch.items():
+            if batches != actual_batch.get(product_id, set()):
                 problems.append({
                     "field": "batch_no", "product_id": product_id,
-                    "reason": f"批次应为 {batch_no}",
-                    "expected": batch_no, "actual": sorted(actual_batch.get(product_id, set())),
+                    "reason": "批次应为 " + "、".join(sorted(batches)),
+                    "expected": sorted(batches), "actual": sorted(actual_batch.get(product_id, set())),
                 })
+            elif actual_quantity.get(product_id) == expected_quantity[product_id]:
+                for batch_no in batches:
+                    key = (product_id, batch_no)
+                    if actual_dimensions[key] != expected_dimensions[key]:
+                        problems.append({
+                            "field": "quantity", "product_id": product_id, "batch_no": batch_no,
+                            "reason": f"批次 {batch_no} 数量应为 {_quantity_text(expected_dimensions[key])}",
+                            "expected": str(expected_dimensions[key]), "actual": str(actual_dimensions[key]),
+                        })
         return problems
 
     def authorize_write(self, user: AuthenticatedUser, tool_name: str, args: ToolArguments) -> str:
@@ -361,9 +377,10 @@ def _batch_options(db: Session, product_ids: list[int]) -> dict[int, list[str]]:
 
 def _unit_conflicts(unit: str | None, base: str | None) -> bool:
     """包装或计量单位与档案不一致时不能按同一数值建单，例如把"箱"当成"件"。"""
-    if not unit or not base or unit.lower() == base.lower():
+    if not unit or not base:
         return False
-    return unit in {"箱"} or unit.lower() in WEIGHT_UNITS or base.lower() in WEIGHT_UNITS
+    aliases = {"kg": "千克", "公斤": "千克", "pcs": "件", "个": "件"}
+    return aliases.get(unit.lower(), unit.lower()) != aliases.get(base.lower(), base.lower())
 
 
 def _item_batch(
@@ -371,17 +388,46 @@ def _item_batch(
 ) -> str | None:
     if not product["batch_managed"]:
         return None
-    match = BATCH_VALUE.search(segment)
-    if match:
-        return match.group(1)
+    batches = list(dict.fromkeys(match.group(1) for match in BATCH_VALUE.finditer(segment)))
+    if len(batches) == 1:
+        return batches[0]
+    if len(batches) > 1:
+        missing.append(f"批次（{product['name']} 有多个批次，请逐项说明数量）")
+        return None
     upper = segment.upper()
     for batch_no in options:
-        if batch_no.upper() in upper:
+        if re.search(r"(?<![A-Z0-9_-])" + re.escape(batch_no.upper()) + r"(?![A-Z0-9_-])", upper):
             return batch_no
-    if remembered and remembered.get("batch_no"):
+    if remembered and remembered.get("batch_no") and not re.search(r"批次|批号", segment):
         return remembered["batch_no"]
     missing.append(f"批次（{product['name']}）")
     return None
+
+
+def _read_quantity(segment: str, product: dict, missing: list[str]) -> tuple[Decimal | None, str | None, bool]:
+    """显式但无效或多义的数量不能被历史数量覆盖。"""
+    tokens = list(QUANTITY_TOKEN.finditer(segment))
+    label = product["name"]
+    if not tokens:
+        explicit = bool(QUANTITY_UPDATE.search(segment))
+        if explicit:
+            missing.append(f"数量（{label}，请说明数量和单位）")
+        return None, None, explicit
+    if len(tokens) != 1:
+        missing.append(f"数量（{label} 匹配到多个数值，请明确数量）")
+        return None, None, True
+    unit = tokens[0].group("unit")
+    try:
+        quantity = Decimal(tokens[0].group("value"))
+    except InvalidOperation:
+        quantity = None
+    if quantity is None or not quantity.is_finite() or quantity <= 0:
+        missing.append(f"数量（{label}，必须大于 0）")
+        return None, unit, True
+    if _unit_conflicts(unit, product.get("unit")):
+        missing.append(f"数量（{label} 的单位“{unit}”与档案单位“{product.get('unit')}”不一致）")
+        return None, unit, True
+    return quantity, unit, True
 
 
 def _resolve_items(
@@ -396,29 +442,13 @@ def _resolve_items(
     for index, (_, product) in enumerate(marks):
         end = marks[index + 1][0] if index + 1 < len(marks) else len(message)
         segment = message[marks[index][0]:end]
-        tokens = list(QUANTITY_TOKEN.finditer(segment))
-        quantity: Decimal | None = None
-        unit: str | None = None
-        if len(tokens) == 1:
-            unit = tokens[0].group("unit")
-            try:
-                quantity = Decimal(tokens[0].group("value"))
-            except InvalidOperation:
-                quantity = None
-            if quantity is not None and _unit_conflicts(unit, product.get("unit")):
-                missing.append(
-                    f"数量（{product['name']} 的单位“{unit}”与档案单位“{product.get('unit')}”不一致）"
-                )
-                quantity = None
+        quantity, unit, explicit_quantity = _read_quantity(segment, product, missing)
         previous = remembered.get(int(product["id"]))
-        if quantity is None and previous and previous.get("quantity") not in (None, ""):
+        if not explicit_quantity and previous and previous.get("quantity") not in (None, ""):
             quantity = Decimal(str(previous["quantity"]))
             unit = unit or previous.get("unit") or product.get("unit")
         if quantity is None and not any(str(field).startswith(f"数量（{product['name']}") for field in missing):
-            if len(tokens) > 1:
-                missing.append(f"数量（{product['name']} 匹配到多个数值，请明确数量）")
-            else:
-                missing.append(f"数量（{product['name']}）")
+            missing.append(f"数量（{product['name']}）")
         items.append({
             "product_id": product["id"],
             "name": product["name"],
@@ -444,6 +474,28 @@ def _remembered_items(raw: list[dict]) -> list[dict]:
             "batch_no": entry.get("batch_no"),
         })
     return items
+
+
+def _apply_context_updates(items: list[dict], message: str, missing: list[str]) -> None:
+    """沿用商品时，优先使用本轮数量和批次；多商品的笼统修改必须追问。"""
+    has_quantity = bool(QUANTITY_TOKEN.search(message) or QUANTITY_UPDATE.search(message))
+    has_batch = bool(re.search(r"批次|批号", message))
+    if not has_quantity and not has_batch:
+        return
+    if len(items) != 1:
+        missing.append("商品对应关系（请逐项说明要修改的商品、数量和批次）")
+        return
+    item = items[0]
+    if has_quantity:
+        quantity, unit, _ = _read_quantity(message, item, missing)
+        item["quantity"] = quantity
+        item["unit"] = unit or item.get("unit")
+    if has_batch:
+        batches = list(dict.fromkeys(match.group(1) for match in BATCH_VALUE.finditer(message)))
+        if len(batches) == 1:
+            item["batch_no"] = batches[0]
+        else:
+            missing.append(f"批次（{item['name']}，请明确一个批次）")
 
 
 def pending_is_fresh(pending: dict) -> bool:
@@ -515,6 +567,7 @@ def build_policy(
         items = _resolve_items(db, resolution_text, products, missing, remembered)
     elif use_context:
         items = _remembered_items(context["items"])
+        _apply_context_updates(items, resolution_text, missing)
         products = [
             {"id": item["product_id"], "name": item["name"], "sku_code": item["sku_code"]}
             for item in items

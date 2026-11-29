@@ -34,16 +34,21 @@ public interface WmsQueryMapper {
                    o.reject_reason, o.posted_at, o.created_at, o.created_by, cu.nickname AS creator_name,
                    COALESCE(t.item_count, 0) AS item_count,
                    COALESCE(t.total_quantity, 0) AS total_quantity,
-                   COALESCE(t.total_amount, 0) AS total_amount
+                   COALESCE(t.total_amount, 0) AS total_amount,
+                   t.product_summary
             FROM wms_inbound_order o
             JOIN wms_warehouse w ON w.id = o.warehouse_id
             LEFT JOIN wms_supplier s ON s.id = o.supplier_id
             LEFT JOIN sys_user ru ON ru.id = o.reviewed_by
             LEFT JOIN sys_user cu ON cu.id = o.created_by
             LEFT JOIN (
-                SELECT order_id, COUNT(*) AS item_count, SUM(quantity) AS total_quantity,
-                       SUM(quantity * unit_price) AS total_amount
-                FROM wms_inbound_item WHERE is_deleted = 0 GROUP BY order_id
+                SELECT i.order_id, COUNT(*) AS item_count, SUM(i.quantity) AS total_quantity,
+                       SUM(i.quantity * i.unit_price) AS total_amount,
+                       GROUP_CONCAT(DISTINCT p.name SEPARATOR '、') AS product_summary
+                FROM wms_inbound_item i
+                JOIN wms_product p ON p.id = i.product_id
+                WHERE i.is_deleted = 0
+                GROUP BY i.order_id
             ) t ON t.order_id = o.id
             WHERE o.is_deleted = 0
             <if test="status != null"> AND o.status = #{status}</if>
@@ -87,16 +92,21 @@ public interface WmsQueryMapper {
                    o.reject_reason, o.posted_at, o.created_at, o.created_by, cu.nickname AS creator_name,
                    COALESCE(t.item_count, 0) AS item_count,
                    COALESCE(t.total_quantity, 0) AS total_quantity,
-                   COALESCE(t.total_amount, 0) AS total_amount
+                   COALESCE(t.total_amount, 0) AS total_amount,
+                   t.product_summary
             FROM wms_outbound_order o
             JOIN wms_warehouse w ON w.id = o.warehouse_id
             LEFT JOIN wms_customer c ON c.id = o.customer_id
             LEFT JOIN sys_user ru ON ru.id = o.reviewed_by
             LEFT JOIN sys_user cu ON cu.id = o.created_by
             LEFT JOIN (
-                SELECT order_id, COUNT(*) AS item_count, SUM(quantity) AS total_quantity,
-                       SUM(quantity * unit_price) AS total_amount
-                FROM wms_outbound_item WHERE is_deleted = 0 GROUP BY order_id
+                SELECT oi.order_id, COUNT(*) AS item_count, SUM(oi.quantity) AS total_quantity,
+                       SUM(oi.quantity * oi.unit_price) AS total_amount,
+                       GROUP_CONCAT(DISTINCT p.name SEPARATOR '、') AS product_summary
+                FROM wms_outbound_item oi
+                JOIN wms_product p ON p.id = oi.product_id
+                WHERE oi.is_deleted = 0
+                GROUP BY oi.order_id
             ) t ON t.order_id = o.id
             WHERE o.is_deleted = 0
             <if test="status != null"> AND o.status = #{status}</if>
@@ -148,14 +158,19 @@ public interface WmsQueryMapper {
             SELECT o.id, o.order_no, o.warehouse_id, w.name AS warehouse_name, o.status, o.remark,
                    o.submitted_at, o.reviewed_by, ru.nickname AS reviewer_name, o.reviewed_at,
                    o.reject_reason, o.posted_at, o.created_at, o.created_by, cu.nickname AS creator_name,
-                   COALESCE(t.item_count, 0) AS item_count, COALESCE(t.total_quantity, 0) AS total_quantity
+                   COALESCE(t.item_count, 0) AS item_count, COALESCE(t.total_quantity, 0) AS total_quantity,
+                   t.product_summary
             FROM wms_freeze_order o
             JOIN wms_warehouse w ON w.id = o.warehouse_id
             LEFT JOIN sys_user ru ON ru.id = o.reviewed_by
             LEFT JOIN sys_user cu ON cu.id = o.created_by
             LEFT JOIN (
-                SELECT order_id, COUNT(*) AS item_count, SUM(quantity) AS total_quantity
-                FROM wms_freeze_item WHERE is_deleted = 0 GROUP BY order_id
+                SELECT i.order_id, COUNT(*) AS item_count, SUM(i.quantity) AS total_quantity,
+                       GROUP_CONCAT(DISTINCT p.name SEPARATOR '、') AS product_summary
+                FROM wms_freeze_item i
+                JOIN wms_product p ON p.id = i.product_id
+                WHERE i.is_deleted = 0
+                GROUP BY i.order_id
             ) t ON t.order_id = o.id
             WHERE o.is_deleted = 0
             <if test="status != null"> AND o.status = #{status}</if>
@@ -200,15 +215,20 @@ public interface WmsQueryMapper {
                    o.to_warehouse_id, tw.name AS to_warehouse_name, o.status, o.remark,
                    o.submitted_at, o.reviewed_by, ru.nickname AS reviewer_name, o.reviewed_at,
                    o.reject_reason, o.posted_at, o.created_at, o.created_by, cu.nickname AS creator_name,
-                   COALESCE(t.item_count, 0) AS item_count, COALESCE(t.total_quantity, 0) AS total_quantity
+                   COALESCE(t.item_count, 0) AS item_count, COALESCE(t.total_quantity, 0) AS total_quantity,
+                   t.product_summary
             FROM wms_transfer_order o
             JOIN wms_warehouse fw ON fw.id = o.from_warehouse_id
             JOIN wms_warehouse tw ON tw.id = o.to_warehouse_id
             LEFT JOIN sys_user ru ON ru.id = o.reviewed_by
             LEFT JOIN sys_user cu ON cu.id = o.created_by
             LEFT JOIN (
-                SELECT order_id, COUNT(*) AS item_count, SUM(quantity) AS total_quantity
-                FROM wms_transfer_item WHERE is_deleted = 0 GROUP BY order_id
+                SELECT i.order_id, COUNT(*) AS item_count, SUM(i.quantity) AS total_quantity,
+                       GROUP_CONCAT(DISTINCT p.name SEPARATOR '、') AS product_summary
+                FROM wms_transfer_item i
+                JOIN wms_product p ON p.id = i.product_id
+                WHERE i.is_deleted = 0
+                GROUP BY i.order_id
             ) t ON t.order_id = o.id
             WHERE o.is_deleted = 0
             <if test="status != null"> AND o.status = #{status}</if>
@@ -260,17 +280,22 @@ public interface WmsQueryMapper {
                    COALESCE(t.item_count, 0) AS item_count,
                    COALESCE(t.counted_count, 0) AS counted_count,
                    COALESCE(t.diff_count, 0) AS diff_count,
-                   COALESCE(t.total_diff, 0) AS total_diff
+                   COALESCE(t.total_diff, 0) AS total_diff,
+                   t.product_summary
             FROM wms_stocktake_order o
             JOIN wms_warehouse w ON w.id = o.warehouse_id
             LEFT JOIN sys_user ru ON ru.id = o.reviewed_by
             LEFT JOIN sys_user cu ON cu.id = o.created_by
             LEFT JOIN (
-                SELECT order_id, COUNT(*) AS item_count,
-                       SUM(CASE WHEN actual_qty IS NOT NULL THEN 1 ELSE 0 END) AS counted_count,
-                       SUM(CASE WHEN actual_qty IS NOT NULL AND actual_qty &lt;&gt; book_qty THEN 1 ELSE 0 END) AS diff_count,
-                       SUM(CASE WHEN actual_qty IS NOT NULL THEN ABS(actual_qty - book_qty) ELSE 0 END) AS total_diff
-                FROM wms_stocktake_item WHERE is_deleted = 0 GROUP BY order_id
+                SELECT i.order_id, COUNT(*) AS item_count,
+                       SUM(CASE WHEN i.actual_qty IS NOT NULL THEN 1 ELSE 0 END) AS counted_count,
+                       SUM(CASE WHEN i.actual_qty IS NOT NULL AND i.actual_qty &lt;&gt; i.book_qty THEN 1 ELSE 0 END) AS diff_count,
+                       SUM(CASE WHEN i.actual_qty IS NOT NULL THEN ABS(i.actual_qty - i.book_qty) ELSE 0 END) AS total_diff,
+                       GROUP_CONCAT(DISTINCT p.name SEPARATOR '、') AS product_summary
+                FROM wms_stocktake_item i
+                JOIN wms_product p ON p.id = i.product_id
+                WHERE i.is_deleted = 0
+                GROUP BY i.order_id
             ) t ON t.order_id = o.id
             WHERE o.is_deleted = 0
             <if test="status != null"> AND o.status = #{status}</if>
@@ -316,15 +341,20 @@ public interface WmsQueryMapper {
                    o.stocktake_order_id, so.order_no AS stocktake_order_no, o.status, o.remark,
                    o.submitted_at, o.reviewed_by, ru.nickname AS reviewer_name, o.reviewed_at,
                    o.reject_reason, o.posted_at, o.created_at, o.created_by, cu.nickname AS creator_name,
-                   COALESCE(t.item_count, 0) AS item_count, COALESCE(t.total_quantity, 0) AS total_quantity
+                   COALESCE(t.item_count, 0) AS item_count, COALESCE(t.total_quantity, 0) AS total_quantity,
+                   t.product_summary
             FROM wms_adjust_order o
             JOIN wms_warehouse w ON w.id = o.warehouse_id
             LEFT JOIN wms_stocktake_order so ON so.id = o.stocktake_order_id
             LEFT JOIN sys_user ru ON ru.id = o.reviewed_by
             LEFT JOIN sys_user cu ON cu.id = o.created_by
             LEFT JOIN (
-                SELECT order_id, COUNT(*) AS item_count, SUM(adjust_qty) AS total_quantity
-                FROM wms_adjust_item WHERE is_deleted = 0 GROUP BY order_id
+                SELECT i.order_id, COUNT(*) AS item_count, SUM(i.adjust_qty) AS total_quantity,
+                       GROUP_CONCAT(DISTINCT p.name SEPARATOR '、') AS product_summary
+                FROM wms_adjust_item i
+                JOIN wms_product p ON p.id = i.product_id
+                WHERE i.is_deleted = 0
+                GROUP BY i.order_id
             ) t ON t.order_id = o.id
             WHERE o.is_deleted = 0
             <if test="status != null"> AND o.status = #{status}</if>
@@ -431,6 +461,29 @@ public interface WmsQueryMapper {
             WHERE p.id = #{id} AND p.is_deleted = 0
             """)
     MasterViews.ProductRow selectProduct(@Param("id") long id);
+
+    @Select("""
+            SELECT (SELECT COUNT(*) FROM wms_product WHERE is_deleted = 0) AS product_count,
+                   COUNT(DISTINCT CASE WHEN inv.quantity > 0 THEN inv.product_id END) AS stocked_product_count,
+                   COALESCE(SUM(inv.quantity * p.reference_price), 0) AS inventory_value
+            FROM wms_inventory inv
+            JOIN wms_product p ON p.id = inv.product_id AND p.is_deleted = 0
+            WHERE inv.is_deleted = 0
+            """)
+    MasterViews.InventorySummary selectInventorySummary();
+
+    @Select("""
+            SELECT p.unit,
+                   COALESCE(SUM(inv.quantity), 0) AS quantity,
+                   COALESCE(SUM(inv.frozen_quantity), 0) AS frozen_quantity,
+                   COALESCE(SUM(inv.available_quantity), 0) AS available_quantity
+            FROM wms_inventory inv
+            JOIN wms_product p ON p.id = inv.product_id AND p.is_deleted = 0
+            WHERE inv.is_deleted = 0
+            GROUP BY p.unit
+            ORDER BY p.unit
+            """)
+    List<MasterViews.InventoryUnitTotals> selectInventoryUnitTotals();
 
     @Select("""
             <script>

@@ -23,6 +23,12 @@ public class InventoryController {
         this.inventoryQueryService = inventoryQueryService;
     }
 
+    @GetMapping("/summary")
+    @PreAuthorize("hasAuthority('wms:inventory:list')")
+    public Result<MasterViews.InventorySummary> summary() {
+        return Result.success(inventoryQueryService.inventorySummary());
+    }
+
     @GetMapping
     @PreAuthorize("hasAuthority('wms:inventory:list')")
     public Result<PageResult<MasterViews.InventoryRow>> list(@RequestParam(defaultValue = "1") long page,

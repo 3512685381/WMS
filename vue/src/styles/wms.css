@@ -64,6 +64,21 @@
   color: var(--hint);
 }
 
+.wms-product-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  cursor: default;
+}
+
+.wms-item-count {
+  flex-shrink: 0;
+}
+
 .wms-danger {
   color: #a53535;
   font-weight: 600;

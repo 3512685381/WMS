@@ -23,6 +23,7 @@ export const listExpiring = (params) => http.get(`${base}/alerts/expiring`, { pa
 /* ------------------------------------------------------------------ 库存 */
 
 export const listInventory = (params) => http.get(`${base}/inventory`, { params: clean(params) })
+export const getInventorySummary = (signal) => http.get(`${base}/inventory/summary`, { signal })
 export const getInventory = (id) => http.get(`${base}/inventory/${id}`)
 export const listInventoryLogs = (params) => http.get(`${base}/inventory/logs`, { params: clean(params) })
 

@@ -6,6 +6,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { createSession, deleteSession, getMessages, getModelOptions, getRun, listSessions, renameSession, streamChat } from '../../api/ai'
 import { applyExecutionStep } from '../../utils/agentTimeline'
 import { formatDateTime, formatShortDate } from '../../utils/format'
+import { applyRunSnapshot } from '../../utils/agentRun'
+import { orderDetailLocation } from '../../utils/orderNavigation'
+import { usePermissionStore } from '../../stores/permission'
 import { useUserStore } from '../../stores/user'
 import MarkdownViewer from './components/MarkdownViewer.vue'
 import StepTimeline from './components/StepTimeline.vue'
@@ -14,6 +17,8 @@ import './agent.css'
 const router = useRouter()
 const route = useRoute()
 const user = useUserStore()
+const permission = usePermissionStore()
+const draftLocation = (draft) => orderDetailLocation(draft, permission.pages)
 
 const pageSize = 30
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
@@ -59,28 +64,45 @@ function newRequestId() {
 async function resumeRun(message) {
   const runId = message.run_id
   const sessionId = selectedId.value
-  if (!runId || !sessionId) return
-  for (let attempt = 0; attempt < RESUME_MAX_ATTEMPTS; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, RESUME_INTERVAL_MS))
-    if (disposed || selectedId.value !== sessionId || message.run_status !== 'running') return
-    let run
-    try {
-      run = await getRun(runId)
-    } catch {
-      return
+  if (!runId || !sessionId || message.resumingRun) return
+  message.resumingRun = true
+  try {
+    for (let attempt = 0; attempt < RESUME_MAX_ATTEMPTS; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, RESUME_INTERVAL_MS))
+      if (disposed || selectedId.value !== sessionId || !messages.value.includes(message) || message.run_status !== 'running') return
+      let run
+      try {
+        run = await getRun(runId)
+      } catch {
+        return
+      }
+      if (disposed || selectedId.value !== sessionId || !messages.value.includes(message)) return
+      applyRunSnapshot(message, run)
+      if (run.status !== 'running') {
+        scrollToLatest()
+        return
+      }
     }
-    if (disposed || selectedId.value !== sessionId) return
-    message.content = run.content
-    message.steps = run.steps
-    message.drafts = run.drafts
-    message.run_status = run.status
-    message.expert_count = run.expert_count
-    message.tool_call_count = run.tool_call_count
-    message.total_duration_ms = run.total_duration_ms
-    if (run.status !== 'running') {
-      scrollToLatest()
-      return
-    }
+  } finally {
+    message.resumingRun = false
+  }
+}
+
+async function refreshRun(message) {
+  if (!message.run_id || message.refreshingRun) return
+  const sessionId = selectedId.value
+  message.refreshingRun = true
+  message.draftError = ''
+  try {
+    const run = await getRun(message.run_id)
+    if (disposed || selectedId.value !== sessionId || !messages.value.includes(message)) return
+    applyRunSnapshot(message, run)
+    if (run.status === 'running') void resumeRun(message)
+    return true
+  } catch (failure) {
+    if (!disposed && selectedId.value === sessionId) message.draftError = failure.message
+  } finally {
+    message.refreshingRun = false
   }
 }
 
@@ -122,6 +144,7 @@ watch([selectedId, historyVersion], async ([id], [previousId], onCleanup) => {
     chatRequest?.abort()
     draft.value = ''
     chatError.value = ''
+    lastRequest.value = null
   }
   const controller = new AbortController()
   const { signal } = controller
@@ -234,12 +257,14 @@ function scrollToLatest() {
 async function send(retryPayload = null) {
   const sessionId = selectedId.value
   const retrying = retryPayload && typeof retryPayload === 'object' && retryPayload.clientRequestId
+  if (retrying && retryPayload.sessionId !== sessionId) return
   const query = retrying ? retryPayload.query : draft.value.trim()
   if (!sessionId || !query || sending.value || readingMessages.value || mutating.value || messageError.value) return
 
   // 同一次发送的网络重试沿用同一标识；服务端据此回放结果，不会重复建单。
   const clientRequestId = retrying ? retryPayload.clientRequestId : newRequestId()
-  lastRequest.value = { query, clientRequestId }
+  const model = retrying ? retryPayload.model : selectedModel.value
+  lastRequest.value = { sessionId, query, model, clientRequestId }
   const controller = new AbortController()
   chatRequest = controller
   const { signal } = controller
@@ -247,6 +272,7 @@ async function send(retryPayload = null) {
   chatError.value = ''
   const started = performance.now()
   let answer
+  let reconciled = false
   try {
     const onEvent = (event, data) => {
       if (signal.aborted || selectedId.value !== sessionId) return
@@ -262,6 +288,8 @@ async function send(retryPayload = null) {
           existing.tool_call_count = 0
           existing.total_duration_ms = 0
           existing.run_status = data.status || 'running'
+          existing.run_id = data.run_id
+          existing.replayed = true
           answer = existing
           scrollToLatest()
         } else {
@@ -272,6 +300,7 @@ async function send(retryPayload = null) {
             content: '',
             created_at,
             run_id: data.run_id,
+            replayed: Boolean(data.replayed),
             run_status: data.status || 'running',
             steps: [],
             drafts: [],
@@ -302,18 +331,19 @@ async function send(retryPayload = null) {
       }
     }
     await streamChat({
-      sessionId, query, model: selectedModel.value, clientRequestId, signal, onEvent,
+      sessionId, query, model, clientRequestId, signal, onEvent,
     })
+    if (answer?.replayed) reconciled = await refreshRun(answer)
   } catch (error) {
     if (answer) answer.run_status = signal.aborted ? 'interrupted' : 'error'
     if (signal.aborted) lastRequest.value = null
     if (!disposed && !signal.aborted && selectedId.value === sessionId) {
       chatError.value = error.message || '发送失败，请重试。'
     }
+    if (!disposed && selectedId.value === sessionId && answer?.run_id) reconciled = await refreshRun(answer)
   } finally {
-    if (answer && answer.run_status !== 'success') {
+    if (answer && !reconciled && answer.run_status !== 'success') {
       answer.total_duration_ms = Math.round(performance.now() - started)
-      if (answer.run_status === 'running') answer.run_status = signal.aborted ? 'interrupted' : 'error'
     }
     sending.value = false
     chatRequest = undefined
@@ -429,13 +459,21 @@ void loadModels()
                   <MarkdownViewer v-if="message.content" :content="message.content" />
                   <p v-else class="message-placeholder">{{ message.run_status === 'running' ? '正在生成回复…' : '本轮没有生成回复。' }}</p>
                   <div v-if="message.drafts?.length" class="draft-cards">
+                    <div class="draft-card-head">
+                      <strong>草稿回执</strong>
+                      <button v-if="message.run_id" type="button" class="text-link" :disabled="message.refreshingRun" @click="refreshRun(message)">
+                        {{ message.refreshingRun ? '刷新中…' : '刷新状态' }}
+                      </button>
+                    </div>
+                    <p v-if="message.draftError" role="alert">{{ message.draftError }}</p>
                     <article v-for="draft in message.drafts" :key="draft.order_id" class="draft-card">
                       <div class="draft-card-head">
                         <span class="draft-kind">{{ draft.order_type === 'inbound' ? '入库草稿' : '出库草稿' }}</span>
                         <strong>{{ draft.order_no }}</strong>
                         <span class="draft-status">{{ draft.status_label }}</span>
                       </div>
-                      <p>AI 代建，共 {{ draft.item_count }} 项明细。审核生效前不会扣减库存，请到单据审核页面核对。</p>
+                      <p>AI 代建，共 {{ draft.item_count }} 项商品。人工审核生效后才会更新库存。</p>
+                      <RouterLink v-if="draftLocation(draft)" :to="draftLocation(draft)" class="text-link">打开单据核验</RouterLink>
                     </article>
                   </div>
                 </template>

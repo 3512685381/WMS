@@ -68,7 +68,10 @@ def ready_policy() -> TurnPolicy:
         user_message="创建出库草稿",
         operation_id=str(uuid4()),
         state="ready",
-        confirmed={"warehouse": {"id": 1, "name": "中央仓", "source": "message"}},
+        confirmed={
+            "warehouse": {"id": 1, "name": "中央仓", "source": "message"},
+            "items": [{"product_id": 1, "quantity": "5", "batch_no": "B001"}],
+        },
     )
 
 
@@ -82,7 +85,7 @@ def test_write_guard_binds_first_digest(admin):
     policy.authorize_write(admin, "create_outbound_draft", args)
     # 参数被改动后必须重新确认
     with pytest.raises(ToolError) as error:
-        policy.authorize_write(admin, "create_outbound_draft", outbound_args("6"))
+        policy.authorize_write(admin, "create_outbound_draft", args.model_copy(update={"remark": "改动备注"}))
     assert error.value.details["blocked"] == "write_args_changed"
 
 
@@ -320,3 +323,117 @@ def test_multi_product_quantities_are_bound_per_product(db, admin):
     assert policy.state == "ready"
     quantities = {item["product_id"]: item["quantity"] for item in policy.confirmed["items"]}
     assert quantities == {1: 5, 2: 3}
+
+
+@pytest.mark.parametrize("lead", ["帮我演示", "麻烦假设", "给我举例"])
+def test_demonstration_wins_over_request_wording(db, admin, lead):
+    policy = build_policy(
+        db, admin, f"{lead}在中央仓创建出库草稿，20W 充电器 5 件，批次 B001",
+        operation_id=str(uuid4()),
+    )
+    assert policy.state == "readonly"
+
+
+def remembered_context():
+    return {
+        "warehouse": {"id": 1, "name": "中央仓"},
+        "items": [{
+            "product_id": 1, "name": "20W 充电器", "sku_code": "CHG-20W", "unit": "件",
+            "quantity": "5", "batch_no": "B001",
+        }],
+    }
+
+
+def test_latest_quantity_overrides_history_and_is_enforced(db, admin):
+    context = remembered_context()
+    policy = build_policy(
+        db, admin, "还是这个仓库，按刚才的商品再建一张出库草稿，数量改为 8 件",
+        operation_id=str(uuid4()), context=context,
+    )
+    assert policy.state == "ready"
+    assert policy.confirmed["items"][0]["quantity"] == 8
+    assert context["items"][0]["quantity"] == "5"
+    policy.authorize_write(admin, "create_outbound_draft", outbound_args("8"))
+    with pytest.raises(ToolError) as error:
+        policy.authorize_write(admin, "create_outbound_draft", outbound_args("5"))
+    assert error.value.details["blocked"] == "write_args_mismatch"
+
+
+@pytest.mark.parametrize("quantity", ["5 件或 8 件", "2 箱", "2 包", "0 件", "-5 件", "8"])
+@pytest.mark.parametrize("product", ["按刚才的商品", "20W 充电器"])
+def test_invalid_or_ambiguous_quantity_cannot_fall_back_to_history(db, admin, quantity, product):
+    policy = build_policy(
+        db, admin, f"还是这个仓库，{product}再建一张出库草稿，数量改为 {quantity}",
+        operation_id=str(uuid4()), context=remembered_context(),
+    )
+    assert policy.state == "collecting"
+    assert any(field.startswith("数量") for field in policy.missing_fields)
+
+
+def test_current_batch_overrides_remembered_batch(db, admin):
+    policy = build_policy(
+        db, admin, "还是这个仓库，按刚才的商品再建一张出库草稿，批次改为 B002",
+        operation_id=str(uuid4()), context=remembered_context(),
+    )
+    assert policy.state == "ready"
+    assert policy.confirmed["items"][0]["batch_no"] == "B002"
+    with pytest.raises(ToolError):
+        policy.authorize_write(admin, "create_outbound_draft", outbound_args())
+
+
+def test_multiple_remembered_products_require_specific_quantity_update(db, admin):
+    context = remembered_context()
+    context["items"].append({
+        "product_id": 2, "name": "65W 充电器", "sku_code": "CHG-65W", "unit": "件",
+        "quantity": "3", "batch_no": "B002",
+    })
+    policy = build_policy(
+        db, admin, "还是这个仓库，按刚才的商品再建一张出库草稿，数量改为 8 件",
+        operation_id=str(uuid4()), context=context,
+    )
+    assert policy.state == "collecting"
+    assert any("商品对应关系" in field for field in policy.missing_fields)
+
+
+def test_unrequested_batch_cannot_be_mixed_into_authorized_product(admin):
+    policy = ready_policy()
+    mixed = OutboundDraft(warehouse_id=1, items=[
+        {"product_id": 1, "location_id": 102, "quantity": "4", "batch_no": "B001"},
+        {"product_id": 1, "location_id": 102, "quantity": "1", "batch_no": "B002"},
+    ])
+    with pytest.raises(ToolError) as error:
+        policy.authorize_write(admin, "create_outbound_draft", mixed)
+    assert any(item["field"] == "batch_no" for item in error.value.details["mismatches"])
+
+
+def test_same_batch_may_be_split_across_locations(admin):
+    policy = ready_policy()
+    split = OutboundDraft(warehouse_id=1, items=[
+        {"product_id": 1, "location_id": 102, "quantity": "2", "batch_no": "B001"},
+        {"product_id": 1, "location_id": 103, "quantity": "3", "batch_no": "B001"},
+    ])
+    assert policy.authorize_write(admin, "create_outbound_draft", split)
+
+
+def test_quantity_is_bound_per_product_and_batch(admin):
+    policy = ready_policy()
+    policy.confirmed["items"].append({"product_id": 1, "quantity": "3", "batch_no": "B002"})
+    correct = OutboundDraft(warehouse_id=1, items=[
+        {"product_id": 1, "location_id": 102, "quantity": "5", "batch_no": "B001"},
+        {"product_id": 1, "location_id": 102, "quantity": "3", "batch_no": "B002"},
+    ])
+    assert policy.authorize_write(admin, "create_outbound_draft", correct)
+    swapped = OutboundDraft(warehouse_id=1, items=[
+        {"product_id": 1, "location_id": 102, "quantity": "3", "batch_no": "B001"},
+        {"product_id": 1, "location_id": 102, "quantity": "5", "batch_no": "B002"},
+    ])
+    with pytest.raises(ToolError) as error:
+        policy.authorize_write(admin, "create_outbound_draft", swapped)
+    assert all(item["field"] == "quantity" for item in error.value.details["mismatches"])
+
+
+def test_ready_state_without_confirmed_items_does_not_authorize_write(admin):
+    policy = ready_policy()
+    policy.confirmed.pop("items")
+    with pytest.raises(ToolError):
+        policy.authorize_write(admin, "create_outbound_draft", outbound_args())

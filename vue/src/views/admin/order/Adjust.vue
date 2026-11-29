@@ -61,8 +61,16 @@ onMounted(async () => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="明细" width="80" align="right">
-          <template #default="{ row }"><span class="wms-num">{{ row.itemCount }}</span></template>
+        <el-table-column label="商品" min-width="200">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.productSummary" :content="row.productSummary" placement="top">
+              <span class="wms-product-summary">
+                {{ row.productSummary }}
+                <el-tag v-if="row.itemCount > 1" size="small" type="info" effect="plain" class="wms-item-count">{{ row.itemCount }} 行</el-tag>
+              </span>
+            </el-tooltip>
+            <span v-else class="wms-muted">—</span>
+          </template>
         </el-table-column>
         <el-table-column label="调整数量合计" width="130" align="right">
           <template #default="{ row }"><span class="wms-num">{{ row.totalQuantity }}</span></template>

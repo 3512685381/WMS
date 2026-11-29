@@ -37,7 +37,7 @@ public final class OrderRequests {
             @NotNull(message = "仓库不能为空") Long warehouseId,
             @NotNull(message = "供应商不能为空") Long supplierId,
             @Size(max = 500, message = "备注最多 500 个字符") String remark,
-            @NotEmpty(message = "请至少录入一条明细") @Size(max = 50, message = "单张单据最多 50 条明细")
+            @NotEmpty(message = "请至少录入一行商品") @Size(max = 50, message = "单张单据最多 50 行商品")
             List<@Valid InboundItem> items) {
     }
 
@@ -56,7 +56,7 @@ public final class OrderRequests {
             @NotNull(message = "仓库不能为空") Long warehouseId,
             Long customerId,
             @Size(max = 500, message = "备注最多 500 个字符") String remark,
-            @NotEmpty(message = "请至少录入一条明细") @Size(max = 50, message = "单张单据最多 50 条明细")
+            @NotEmpty(message = "请至少录入一行商品") @Size(max = 50, message = "单张单据最多 50 行商品")
             List<@Valid OutboundItem> items) {
     }
 
@@ -75,7 +75,7 @@ public final class OrderRequests {
     public record Freeze(
             @NotNull(message = "仓库不能为空") Long warehouseId,
             @Size(max = 500, message = "备注最多 500 个字符") String remark,
-            @NotEmpty(message = "请至少录入一条明细") @Size(max = 50, message = "单张单据最多 50 条明细")
+            @NotEmpty(message = "请至少录入一行商品") @Size(max = 50, message = "单张单据最多 50 行商品")
             List<@Valid FreezeItem> items) {
     }
 
@@ -93,7 +93,7 @@ public final class OrderRequests {
             @NotNull(message = "源仓库不能为空") Long fromWarehouseId,
             @NotNull(message = "目标仓库不能为空") Long toWarehouseId,
             @Size(max = 500, message = "备注最多 500 个字符") String remark,
-            @NotEmpty(message = "请至少录入一条明细") @Size(max = 50, message = "单张单据最多 50 条明细")
+            @NotEmpty(message = "请至少录入一行商品") @Size(max = 50, message = "单张单据最多 50 行商品")
             List<@Valid TransferItem> items) {
     }
 
@@ -104,7 +104,7 @@ public final class OrderRequests {
     }
 
     public record StocktakeCountItem(
-            @NotNull(message = "盘点明细不能为空") Long itemId,
+            @NotNull(message = "盘点商品记录不能为空") Long itemId,
             @NotNull(message = "实盘数量不能为空")
             @DecimalMin(value = "0", message = "实盘数量不能为负数")
             @Digits(integer = 15, fraction = 3, message = "实盘数量最多三位小数") BigDecimal actualQty) {
@@ -131,7 +131,7 @@ public final class OrderRequests {
             @NotNull(message = "仓库不能为空") Long warehouseId,
             Long stocktakeOrderId,
             @Size(max = 500, message = "备注最多 500 个字符") String remark,
-            @NotEmpty(message = "请至少录入一条明细") @Size(max = 50, message = "单张单据最多 50 条明细")
+            @NotEmpty(message = "请至少录入一行商品") @Size(max = 50, message = "单张单据最多 50 行商品")
             List<@Valid AdjustItem> items) {
     }
 

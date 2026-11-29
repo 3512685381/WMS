@@ -95,6 +95,24 @@ public final class MasterViews {
 
     @Getter
     @Setter
+    public static class InventorySummary {
+        private Long productCount;
+        private Long stockedProductCount;
+        private BigDecimal inventoryValue;
+        private List<InventoryUnitTotals> quantities;
+    }
+
+    @Getter
+    @Setter
+    public static class InventoryUnitTotals {
+        private String unit;
+        private BigDecimal quantity;
+        private BigDecimal frozenQuantity;
+        private BigDecimal availableQuantity;
+    }
+
+    @Getter
+    @Setter
     public static class InventoryLogRow {
         private Long id;
         private Long inventoryId;

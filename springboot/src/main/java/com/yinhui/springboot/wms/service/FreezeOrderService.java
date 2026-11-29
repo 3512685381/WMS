@@ -122,7 +122,7 @@ public class FreezeOrderService {
         Long itemCount = itemMapper.selectCount(Wrappers.<WmsFreezeItem>lambdaQuery()
                 .eq(WmsFreezeItem::getOrderId, id));
         if (itemCount == null || itemCount == 0) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能提交审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能提交审核");
         }
         orderMapper.update(null, Wrappers.<WmsFreezeOrder>lambdaUpdate()
                 .eq(WmsFreezeOrder::getId, id)
@@ -143,7 +143,7 @@ public class FreezeOrderService {
         List<WmsFreezeItem> items = itemMapper.selectList(Wrappers.<WmsFreezeItem>lambdaQuery()
                 .eq(WmsFreezeItem::getOrderId, id));
         if (items.isEmpty()) {
-            throw new ApiException(HttpStatus.CONFLICT, "单据没有明细，不能审核");
+            throw new ApiException(HttpStatus.CONFLICT, "单据没有商品，不能审核");
         }
         List<InventoryPostingService.FreezeLine> lines = items.stream()
                 .map(item -> new InventoryPostingService.FreezeLine(item.getLocationId(), item.getProductId(),
