@@ -1,11 +1,16 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
+from app.agent.events import Timeline
+from app.agent.journal import RunJournal
 from app.core.database import SessionLocal
 from app.core.security import get_current_user, load_active_user
 from app.main import app
@@ -208,6 +213,102 @@ def test_run_cancel_requires_stale_lease(client, session_id):
     response = client.post(f"/ai/runs/{fresh_id}/cancel")
     assert response.status_code == 200
     assert response.json()["data"]["status"] == "interrupted"
+
+
+def test_crash_recovery_preserves_journal_statistics_and_replay(client, session_id):
+    request_id = "crash-" + uuid4().hex
+    with SessionLocal.begin() as db:
+        question = AiMessage(session_id=session_id, role="user", content="查询库存", created_by=1)
+        assistant = AiMessage(session_id=session_id, role="assistant", content="", created_by=1)
+        db.add_all([question, assistant])
+        db.flush()
+        run = AiRun(session_id=session_id, user_message_id=question.id, assistant_message_id=assistant.id,
+                    client_request_id=request_id, heartbeat_at=func.now(3), created_by=1)
+        db.add(run)
+        db.flush()
+        run_id, message_id = run.id, assistant.id
+
+    # 模拟一次周期写入后崩溃，无法执行正常结束时的 save_turn。
+    journal = RunJournal(run_id, message_id, 1)
+    timeline = Timeline(on_step=journal.record_step)
+    timeline.record("dispatch", "inventory_agent", call_id="expert-1")
+    order = timeline.record("tool_start", "inventory_agent", tool_name="query_realtime_inventory")
+    timeline.record("tool_end", "inventory_agent", step_order=order, tool_name="query_realtime_inventory")
+    journal.append_text("已查到库存，")
+    assert journal.flush()
+    with SessionLocal.begin() as db:
+        db.get(AiRun, run_id).heartbeat_at = func.date_sub(func.now(3), text("INTERVAL 300 SECOND"))
+
+    recovered = client.get(f"/ai/runs/{run_id}").json()["data"]
+    assert recovered["status"] == "interrupted"
+    assert recovered["content"] == "已查到库存，"
+    assert len(recovered["steps"]) == 3
+    assert recovered["expert_count"] == 1
+    assert recovered["tool_call_count"] == 1
+    history = client.get(f"/ai/sessions/{session_id}/messages").json()["data"][-1]
+    assert history["expert_count"] == 1 and history["tool_call_count"] == 1
+    _, replay = parse_events(client, {"session_id": session_id, "query": "查询库存",
+                                     "client_request_id": request_id})
+    assert replay[-1][1]["replayed"] is True
+    assert replay[-1][1]["tool_call_count"] == 1
+
+
+def test_concurrent_first_turns_do_not_deadlock(users, monkeypatch):
+    # 相邻会话的空历史落在同一索引间隙；同步完成读取后再插入，稳定复现旧隔离级别的死锁。
+    prefix = str(uuid4())[:-6]
+    sessions = [prefix + suffix for suffix in ["000001", "000002"]]
+    with SessionLocal.begin() as db:
+        db.add_all([AiSession(id=session, user_id=1, title="并发首轮测试", created_by=1) for session in sessions])
+    barrier = Barrier(2)
+    original_load = chat_module.load_conversation
+
+    def synchronized_load(db, session):
+        history = original_load(db, session)
+        barrier.wait(timeout=10)
+        return history
+
+    monkeypatch.setattr(chat_module, "load_conversation", synchronized_load)
+
+    def prepare(session):
+        with SessionLocal() as db:
+            return chat_module.prepare_turn(
+                chat_module.ChatRequest(session_id=session, query="查询中央仓库存", client_request_id="first-" + session),
+                users["admin"], db, object(),
+            ).run_id
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(prepare, session) for session in sessions]
+            runs = [future.result(timeout=20) for future in futures]
+        assert len(set(runs)) == 2
+        with SessionLocal() as db:
+            assert db.scalar(select(func.count()).select_from(AiMessage).where(AiMessage.session_id.in_(sessions))) == 4
+    finally:
+        with SessionLocal.begin() as db:
+            for session in sessions:
+                db.delete(db.get(AiSession, session))
+
+
+def test_concurrent_same_request_still_creates_one_run(client, session_id, users):
+    barrier = Barrier(4)
+    body = chat_module.ChatRequest(session_id=session_id, query="查询中央仓库存",
+                                   client_request_id="same-" + uuid4().hex)
+
+    def prepare():
+        with SessionLocal() as db:
+            barrier.wait(timeout=10)
+            try:
+                return chat_module.prepare_turn(body, users["admin"], db, object()).run_id
+            except HTTPException as error:
+                assert error.status_code == 409
+                return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        runs = list(pool.map(lambda _: prepare(), range(4)))
+    assert sum(run is not None for run in runs) == 1
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(AiRun).where(AiRun.session_id == session_id)) == 1
+        assert db.scalar(select(func.count()).select_from(AiMessage).where(AiMessage.session_id == session_id)) == 2
 
 
 def test_run_of_other_user_is_hidden(client, answers, current, users, session_id):

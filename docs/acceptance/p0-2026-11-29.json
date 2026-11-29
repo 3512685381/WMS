@@ -1,0 +1,286 @@
+{
+  "environment": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "cpu_count": 8,
+    "python": "3.15.2",
+    "packages": {
+      "fastapi": "0.165.0",
+      "starlette": "1.10.0",
+      "sqlalchemy": "2.1.9",
+      "langchain": "1.5.2",
+      "openai": "3.60.0"
+    },
+    "memory_gib": 16,
+    "java": "21.0.13.1",
+    "maven": "3.10.2",
+    "node": "26.13.1",
+    "vite": "7.3.8",
+    "mysql": "8.4.13",
+    "final_fastapi_isolation": "READ COMMITTED"
+  },
+  "isolated_environment": {
+    "passed": true,
+    "database": "wms_p0_20261129071817_test",
+    "ports": {
+      "java": 18080,
+      "ai": 18000,
+      "web": 15173
+    },
+    "model": "codex/gpt-6.1-sol"
+  },
+  "real_inventory_query": {
+    "passed": true,
+    "run_id": 4,
+    "duration_ms": 30365,
+    "content": "已通过实时库存工具 `query_realtime_inventory` 核实：\n\n| 仓库 | 商品 | SKU | 批次 | 库位 | 在库数量 | 冻结数量 | 可用数量 |\n|---|---|---|---|---|---:|---:|---:|\n| 中央仓 | 20W 充电器 | CHG-20W | B001 | STO-A01 | 40 件 | 20 件 | 20 件 |\n\n本次查询命中 1 条记录，结果未截断。可用数量低于记录中的最低库存 30 件，缺口为 **10 件**。",
+    "steps": 6,
+    "balance": {
+      "quantity": "40.000",
+      "frozen_quantity": "20.000",
+      "available_quantity": "20.000",
+      "version": "4"
+    }
+  },
+  "real_ai_draft_and_replay": {
+    "passed": true,
+    "session_id": "3f60d45d-1b5b-4003-b6d9-4dd4e950bd22",
+    "run_id": 5,
+    "id": 5,
+    "order_no": "CK202611290003",
+    "status": 0,
+    "source": "AI_AGENT",
+    "duration_ms": 30795,
+    "replay_ms": 23,
+    "content": "已成功保存出库草稿，单号：**CK202611290003**。\n\n| 项目 | 内容 |\n|---|---|\n| 状态 | 草稿（待人工审核） |\n| 仓库 | 中央仓 |\n| 商品 | 20W 充电器（CHG-20W） |\n| 数量 | 5 件 |\n| 批次 | B001 |\n| 库位 | STO-A01 |\n| 客户 | 留空 |\n\n已通过单据查询核实保存结果。草稿须经人工审核才会影响库存。"
+  },
+  "role_boundaries": {
+    "passed": true,
+    "operator_approve": 403,
+    "user_other_run": 404,
+    "user_order_detail": 403
+  },
+  "posting_and_receipt": {
+    "passed": true,
+    "order_no": "CK202611290003",
+    "balance": {
+      "quantity": "35.000",
+      "frozen_quantity": "20.000",
+      "available_quantity": "15.000",
+      "version": "5"
+    },
+    "log_count": 1,
+    "repeated_approve": 409,
+    "card_status": "已生效"
+  },
+  "cross_warehouse_alerts": {
+    "passed": true,
+    "run_id": 6,
+    "duration_ms": 82481,
+    "tools": [
+      "query_expiring_alerts",
+      "query_realtime_inventory",
+      "suggest_replenishment"
+    ],
+    "content": "**华东仓 65W 充电器可用库存为 15 件，比最低库存少 5 件；计入待入库后，补至最高库存的建议补货量为 85 件。** 本轮已分别取得库存、补货建议和临期查询工具结果。\n\n### 65W 充电器库存对比\n\n库存工具 `query_realtime_inventory` 分别查询中央仓和华东仓，结果如下：\n\n| 仓库 | SKU | 库位 | 批次 | 现有库存 | 冻结库存 | 可用库存 | 最低库存 | 最高库存 |\n|---|---|---|---|---:|---:|---:|---:|---:|\n| 中央仓 | CHG-65W | STO-A01 | B002 | 55 件 | 0 件 | 55 件 | 20 件 | 100 件 |\n| 华东仓 | CHG-65W | STO-B01 | B002 | 15 件 | 0 件 | 15 件 | 20 件 | 100 件 |\n\n**口径：**比较工具返回的“可用库存”，不将待入库计入当前可用量。中央仓比华东仓多 **40 件**；中央仓高于最低库存 35 件，华东仓低于最低库存 5 件。\n\n### 华东仓补货建议（计入待入库）\n\n补货工具 `suggest_replenishment` 已启用 `consider_pending_inbound=true`，查询华东仓的 CHG-65W：\n\n| 当前可用 | 待入库 | 最低库存缺口 | 最高库存目标 | 工具建议补货量 | 建议供应商 |\n|---:|---:|---:|---:|---:|---|\n| 15 件 | 0 件 | 5 件 | 100 件 | 85 件 | 华源电子（SUP-ELEC） |\n\n**口径：**最低库存缺口为 `20 − 15 − 0 = 5 件`；补至最高库存的建议量为 `100 − 15 − 0 = 85 件`。\n\n建议按需求选择：\n\n- **补足最低库存：**补货 5 件。也可考虑从中央仓调拨 5 件；按当前可用量估算，调拨后中央仓为 50 件、华东仓为 20 件。\n- **补至最高库存：**按工具建议补货 85 件，执行前结合销量、交期和库存资金占用审核。\n\n### 未来 30 天临期商品\n\n临期工具 `query_expiring_alerts` 使用 `days=30`、`scope=expiring`，未限定仓库，命中 1 条：\n\n| 仓库 | 库位 | SKU | 商品 | 批次 | 库存数量 | 可用数量 | 到期日 | 剩余天数 |\n|---|---|---|---|---|---:|---:|---|---:|\n| 中央仓 | PIC-A01 | WIP-80 | 设备清洁湿巾 | W001 | 24 包 | 24 包 | 2026-12-11 | 12 天 |\n\n**口径：**按工具返回的未来 30 天临期范围及剩余天数展示。建议优先安排该批次出库，并及时评估消耗或促销计划。\n\n本轮各项查询均成功，未截断，无遗漏记录。以上为查询与建议，未创建补货或调拨草稿，也未变更库存。"
+  },
+  "disconnect_after_draft_commit": {
+    "passed": true,
+    "run_id": 9,
+    "status": "interrupted",
+    "drafts": [
+      {
+        "order_id": 4,
+        "order_no": "RK202611290002",
+        "order_type": "inbound",
+        "status": 0,
+        "status_label": "草稿",
+        "source": "AI_AGENT",
+        "item_count": 1,
+        "created_at": "2026-11-29T15:26:59.929000+08:00",
+        "posted_at": null,
+        "reject_reason": null
+      }
+    ],
+    "replayed": true,
+    "steps": 9
+  },
+  "failed_attempts": [
+    {
+      "command": "memory",
+      "reason": "Fixture older-message characters 3816 < summary threshold 4000; no model summary invocation. Increased fixture size."
+    },
+    {
+      "command": "recovery",
+      "run_id": 10,
+      "reason": "模型生成时间过长，请缩短问题后重试。",
+      "duration_ms": 150004,
+      "tools": 19,
+      "experts": 3
+    },
+    {
+      "command": "restart",
+      "run_id": 11,
+      "reason": "Before fix: 81 persisted characters and 10 steps, but expert_count=0 and tool_call_count=0. Fixed periodic journal snapshots and added regression tests."
+    },
+    {
+      "command": "restart",
+      "type": "AssertionError",
+      "recorded_at": "2026-11-29T07:35:28.869528+00:00",
+      "reason": "Run 13 still used the worker started before the journal edit. Browser confirmed restored text/steps with zero counters. Restarted worker now loads the fix; rerunning the SIGKILL case."
+    },
+    {
+      "command": "load",
+      "type": "HTTPStatusError",
+      "recorded_at": "2026-11-29T07:38:08.679629+00:00",
+      "reason": "Real AI concurrency 3: HTTP 500 before generation; InnoDB 1213 deadlock on idx_ai_message_history gap locks. Regression reproduced before fix; FastAPI now uses READ COMMITTED, preserving row locks and unique idempotency keys."
+    }
+  ],
+  "browser_workflow": {
+    "passed": true,
+    "method": "Actual browser UI (CUA)",
+    "order_no": "CK202611290003",
+    "deep_link": "/admin/orders/outbound?orderId=5",
+    "submitted": true,
+    "approved": true,
+    "refreshed_card_status": "已生效",
+    "user_direct_route": "页面不可用"
+  },
+  "browser_stop": {
+    "passed": true,
+    "method": "Actual browser stop button and reload",
+    "run_id": 8,
+    "status": "interrupted"
+  },
+  "process_restart_recovery": {
+    "passed": true,
+    "run_id": 14,
+    "status": "interrupted",
+    "persisted_chars": 92,
+    "preserved_steps": 8,
+    "lease_seconds": 60,
+    "expert_count": 1,
+    "tool_call_count": 2,
+    "total_duration_ms": 65489,
+    "replay_ms": 15,
+    "content": "中央仓 20W 充电器（CHG-20W）、批次 B001 的本轮库存查询结果为：**在库 35 件、冻结 20 件、可用 15 件**。以下报告仅依据本轮库存工具返回的数据，不涉及其他"
+  },
+  "real_long_conversation_summary": {
+    "passed": true,
+    "run_id": 12,
+    "duration_ms": 40954,
+    "summary_chars": 108,
+    "cursor": 44,
+    "seeded_turns": 8,
+    "seeded_chars": 16128,
+    "summary": "已确认仓库为中央仓，商品为 20W 充电器（CHG-20W），批次 B001。库存和单据状态每轮都必须重新查询，不能沿用历史状态。过去没有建单授权；对话未提供明确建单要求、数量、单号或执行结果，也没有尚未完成的追问。",
+    "content": "之前确认的是：**中央仓，20W 充电器（CHG-20W），批次 B001**。\n\n依据本轮实时库存查询结果：\n\n| 仓库 | 商品编码 | 批次 | 库位 | 库存数量 | 冻结数量 | 可用数量 |\n|---|---|---|---|---:|---:|---:|\n| 中央仓 | CHG-20W | B001 | STO-A01 | 35 件 | 20 件 | **15 件** |\n\n该记录的最低库存为 30 件：库存总量高于该值 5 件；若以可用数量衡量，距 30 件还差 15 件。安排出库时应以可用数量 **15 件**为依据。\n\n本轮库存查询成功，返回 1 条记录，未截断。**未创建任何草稿。**",
+    "balance": {
+      "quantity": "35.000",
+      "frozen_quantity": "20.000",
+      "available_quantity": "15.000",
+      "version": "5"
+    }
+  },
+  "http_read_load": {
+    "passed": true,
+    "concurrency": 10,
+    "elapsed_seconds": 0.344,
+    "requests_per_second": 580.69,
+    "errors": 0,
+    "requests": 200,
+    "p50_ms": 14.29,
+    "p95_ms": 29.37,
+    "max_ms": 52.52
+  },
+  "real_ai_load": {
+    "passed": true,
+    "concurrency": 3,
+    "elapsed_seconds": 34.278,
+    "errors": 0,
+    "model": "codex/gpt-6.1-sol",
+    "requests": 6,
+    "p50_ms": 15613.5,
+    "p95_ms": 19817,
+    "max_ms": 19817
+  },
+  "concurrent_draft_idempotency": {
+    "passed": true,
+    "duplicate_requests": 20,
+    "concurrency": 20,
+    "statuses": {
+      "409": 20
+    },
+    "run_count": 1,
+    "draft_count": 1,
+    "run_id": 24,
+    "order_no": "CK202611290004",
+    "duration_ms": 23641
+  },
+  "concurrent_inventory_posting": {
+    "passed": true,
+    "concurrency": 20,
+    "statuses": {
+      "200": 15,
+      "409": 5
+    },
+    "before": {
+      "quantity": "35.000",
+      "frozen_quantity": "20.000",
+      "available_quantity": "15.000",
+      "version": "5"
+    },
+    "after": {
+      "quantity": "20.000",
+      "frozen_quantity": "20.000",
+      "available_quantity": "0.000",
+      "version": "20"
+    },
+    "log_count": 15,
+    "duplicate_approvals": 20,
+    "duplicate_statuses": {
+      "409": 20
+    },
+    "errors": 0,
+    "requests": 20,
+    "p50_ms": 52.31,
+    "p95_ms": 73.28,
+    "max_ms": 73.46
+  },
+  "automated_acceptance": {
+    "passed": true,
+    "cases": [
+      "isolated_environment",
+      "real_inventory_query",
+      "real_ai_draft_and_replay",
+      "role_boundaries",
+      "posting_and_receipt",
+      "cross_warehouse_alerts",
+      "real_long_conversation_summary",
+      "disconnect_after_draft_commit",
+      "process_restart_recovery",
+      "http_read_load",
+      "real_ai_load",
+      "concurrent_draft_idempotency",
+      "concurrent_inventory_posting"
+    ],
+    "failed_attempts_retained": 5
+  },
+  "browser_restart_recovery": {
+    "passed": true,
+    "method": "Actual browser reload (CUA)",
+    "run_id": 14,
+    "status": "interrupted",
+    "expert_count": 1,
+    "tool_call_count": 2,
+    "displayed_duration": "65.5 s",
+    "persisted_chars": 92
+  },
+  "regression_checks": {
+    "passed": true,
+    "java": 41,
+    "python": 110,
+    "vue": 8,
+    "frontend_build": true,
+    "script_compile": true
+  }
+}

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -15,6 +16,7 @@ class FakeDB:
         sql = str(statement)
         if "UPDATE ai_message" in sql:
             self.store["content"] = params["content"]
+            self.store["stats"] = (params["experts"], params["tools"], params["duration"])
         elif "ai_run" in sql:
             self.store["heartbeats"] = self.store.get("heartbeats", 0) + 1
         else:
@@ -116,3 +118,17 @@ def test_closed_journal_ignores_late_writes(monkeypatch):
     journal.append_text("迟到")
     assert journal.flush() is True
     assert store["content"] == "完成"
+
+
+def test_statistics_survive_retry_without_counting_duplicate_events(monkeypatch):
+    store, _ = install(monkeypatch, failures=1)
+    journal = RunJournal(1, 2, 1)
+    for agent in ["inventory_agent", "inventory_agent", "alert_agent"]:
+        journal.record_step(replace(step(), event_type="dispatch", agent_name=agent))
+    for order in [4, 4, 5]:
+        journal.record_step(replace(step(order), event_type="tool_start"))
+        journal.record_step(step(order))
+    assert journal.flush() is False
+    assert "stats" not in store
+    assert journal.flush() is True
+    assert store["stats"][:2] == (2, 2)

@@ -11,6 +11,8 @@ engine = create_engine(
     settings.mysql_url(),
     pool_pre_ping=True,
     pool_recycle=1800,
+    # 会话行锁负责串行化同一会话；避免空历史/运行查询的间隙锁阻塞其他会话首轮插入。
+    isolation_level="READ COMMITTED",
     hide_parameters=True,
     connect_args={
         "connect_timeout": 5,

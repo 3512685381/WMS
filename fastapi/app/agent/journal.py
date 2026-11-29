@@ -1,8 +1,8 @@
 """运行日志：把执行步骤、回复文本和运行心跳增量写入数据库。
 
 先提交事务，成功后才更新"已写入"状态；提交失败时把步骤放回待写队列，下一次刷新会重写。
-回复文本每次刷新都与上次落库的内容比对，内容有变化就写入，因此正常运行期间崩溃最多
-丢失一个刷新周期的文本。最终刷新失败时运行保持未关闭状态，允许调用方再次尝试。
+回复文本、调用统计和耗时随心跳一起写入，因此正常运行期间崩溃最多丢失一个刷新周期
+的数据。最终刷新失败时运行保持未关闭状态，允许调用方再次尝试。
 """
 
 import json
@@ -10,6 +10,7 @@ import logging
 import threading
 
 from dataclasses import replace
+from time import monotonic
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -40,7 +41,9 @@ class RunJournal:
         self.user_id = user_id
         self._steps: list[ExecutionStep] = []
         self._pieces: list[str] = []
-        self._flushed_content = ""
+        self._experts: set[str] = set()
+        self._tool_orders: set[int] = set()
+        self._started = monotonic()
         self._closed = False
         self._lock = threading.Lock()
         # 周期任务与最终刷新可能并发，串行化数据库写入，避免旧快照覆盖新内容。
@@ -52,6 +55,10 @@ class RunJournal:
             step = replace(step, status="success" if step.status in ("ok", "need_more") else "error")
         with self._lock:
             self._steps.append(step)
+            if step.event_type == "dispatch":
+                self._experts.add(step.agent_name)
+            elif step.event_type == "tool_start":
+                self._tool_orders.add(step.step_order)
 
     def append_text(self, piece: str) -> None:
         with self._lock:
@@ -76,7 +83,8 @@ class RunJournal:
                 return True
             steps, self._steps = self._steps, []
             content = "".join(self._pieces)
-            write_text = content != self._flushed_content
+            expert_count, tool_count = len(self._experts), len(self._tool_orders)
+            duration_ms = round((monotonic() - self._started) * 1000)
         try:
             with SessionLocal.begin() as db:
                 if steps:
@@ -97,11 +105,13 @@ class RunJournal:
                         "created_at": step.created_at.replace(tzinfo=None),
                         "created_by": self.user_id,
                     } for step in steps])
-                if write_text:
-                    db.execute(
-                        text("UPDATE ai_message SET content = :content WHERE id = :id AND is_deleted = 0"),
-                        {"content": content, "id": self.message_id},
-                    )
+                db.execute(
+                    text("UPDATE ai_message SET content = :content, expert_count = :experts, "
+                         "tool_call_count = :tools, total_duration_ms = :duration "
+                         "WHERE id = :id AND is_deleted = 0"),
+                    {"content": content, "experts": expert_count, "tools": tool_count,
+                     "duration": duration_ms, "id": self.message_id},
+                )
                 db.execute(
                     text("UPDATE ai_run SET heartbeat_at = CURRENT_TIMESTAMP(3) "
                          "WHERE id = :id AND status = 'running'"),
@@ -114,7 +124,6 @@ class RunJournal:
             return False
 
         with self._lock:
-            self._flushed_content = content
             if final:
                 self._closed = True
         return True
